@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Entregables y temporales de render (pesados, regenerables)
+output/
+*.mp4
+*.mkv
+*.mov
+!tests/fixtures/*.mp4
+
+# Builds generados automáticamente (los curados se agregan a mano con git add -f)
+builds/*_[0-9]*.json
+
+# Fuentes con licencia (cada máquina copia las suyas)
+assets/fonts/*.ttf
+assets/fonts/*.otf
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini

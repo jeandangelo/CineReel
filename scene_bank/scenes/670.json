@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "tmdb_id": 670,
+  "title": "Oldboy",
+  "director": "Park Chan-wook",
+  "year": 2003,
+  "file": "X:/Peliculas/Oldboy.mkv",
+  "rating": 5.0,
+  "watched_at": "2026-05-14",
+  "scenes": [
+    {
+      "id": "670-01",
+      "in": "00:45:59.000",
+      "out": "00:46:11.000",
+      "tags": ["violenta", "iconica", "plano-secuencia"],
+      "mood": "brutal",
+      "intensity": 5,
+      "note": "Pelea del pasillo",
+      "intro_candidate": true,
+      "look_override": null,
+      "audio_peak": false
+    }
+  ]
+}

@@ -1,0 +1,234 @@
+"""CLI de CineReel.
+
+  cinereel doctor                                  # diagnóstico del entorno
+  cinereel build --manifest builds/mayo.json       # renderiza un manifiesto
+  cinereel build --tag monologos --title "Vol. 1"  # genera y renderiza por tag
+  cinereel build --period 2026-07 --title "Julio"  # reel mensual desde el banco
+  cinereel scene ls                                # inspecciona el banco
+  cinereel set map <imagen>                        # mapea esquinas de TV (Formato Ambiente)
+  cinereel ambient <set> <video> <in> <out>        # renderiza Formato Ambiente
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import catalog, config, narrative, selector
+from .models import Manifest
+from .publish.exporter import export
+from .render.encode import concat, render_clip
+from .render.geometry import layout
+from .themes import get as get_theme
+
+app = typer.Typer(help="Pipeline de reels de cine automatizados.")
+scene_app = typer.Typer(help="Banco de escenas.")
+set_app = typer.Typer(help="Sets del Formato Ambiente.")
+app.add_typer(scene_app, name="scene")
+app.add_typer(set_app, name="set")
+console = Console()
+
+
+# ------------------------------------------------------------------
+@app.command()
+def doctor():
+    """Verifica FFmpeg, fuentes, rutas y sanidad del layout."""
+    cfg = config.load()
+    ok = True
+
+    for tool in ("ffmpeg", "ffprobe"):
+        path = shutil.which(cfg["paths"][tool]) or (
+            cfg["paths"][tool] if Path(cfg["paths"][tool]).exists() else None)
+        console.print(f"{'✅' if path else '❌'} {tool}: {path or 'NO ENCONTRADO'}")
+        ok &= bool(path)
+
+    for key, font in cfg["fonts"].items():
+        exists = config.resolve(font).exists()
+        console.print(f"{'✅' if exists else '⚠️ '} fuente {key}: {font}"
+                      f"{'' if exists else '  (se usará fallback)'}")
+
+    bank = config.resolve(cfg["paths"]["scene_bank"])
+    console.print(f"{'✅' if bank.exists() else '⚠️ '} scene_bank: {bank}")
+
+    problems = layout().validate()
+    if problems:
+        ok = False
+        for p in problems:
+            console.print(f"❌ layout: {p}")
+    else:
+        lay = layout()
+        console.print(f"✅ layout: pantalla {lay.screen_w}x{lay.screen_h} en y={lay.screen_top}, "
+                      f"texto en y=[{lay.text_zone[0]}, {lay.text_zone[1]}], "
+                      f"grid 3:4 = y=[{lay.grid_crop_top}, {lay.grid_crop_bottom}]")
+
+    raise typer.Exit(0 if ok else 1)
+
+
+# ------------------------------------------------------------------
+@app.command()
+def build(
+    manifest: Optional[Path] = typer.Option(None, help="Manifiesto JSON (nuevo o legacy)."),
+    tag: Optional[str] = typer.Option(None, help="Generar manifiesto por tag del banco."),
+    period: Optional[str] = typer.Option(None, help="Generar mensual: YYYY-MM."),
+    title: Optional[str] = typer.Option(None, help="Título del reel (intro y caption)."),
+    theme: Optional[str] = typer.Option(None, help="Tema estético (default: el del manifiesto)."),
+    keep_build: bool = typer.Option(True, help="Guardar el manifiesto generado en builds/."),
+):
+    """Renderiza un reel completo: intro + cuerpo + concat + entrega."""
+    if manifest:
+        data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+        m = Manifest.from_legacy(data) if "mes" in data else Manifest.model_validate(data)
+    elif tag:
+        m = selector.by_tag(tag, titulo=title or tag.title(), theme=theme or tag)
+    elif period:
+        year, month = map(int, period.split("-"))
+        m = selector.by_period(year, month, titulo=title or period, theme=theme or "mensual")
+    else:
+        console.print("[red]Indica --manifest, --tag o --period.[/red]")
+        raise typer.Exit(1)
+
+    if theme:
+        m.theme = theme
+    if not m.peliculas:
+        console.print("[red]El manifiesto no tiene películas/escenas.[/red]")
+        raise typer.Exit(1)
+
+    # Validar existencia de archivos origen ANTES de renderizar.
+    missing = [c.archivo_origen for c in m.peliculas
+               if not Path(c.archivo_origen.replace("\\", "/")).exists()]
+    if missing:
+        for f in missing:
+            console.print(f"[red]❌ No existe:[/red] {f}")
+        raise typer.Exit(1)
+
+    slug = f"{m.titulo.replace(' ', '_')}_{m.theme}"
+    if keep_build and not manifest:
+        build_path = config.project_root() / "builds" / f"{slug}_{int(time.time())}.json"
+        build_path.parent.mkdir(exist_ok=True)
+        build_path.write_text(m.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"📄 Manifiesto guardado: {build_path}")
+
+    th = get_theme(m.theme)
+    intro_clip = narrative.pick_intro(m)
+    body = narrative.body_order(m)
+
+    console.rule(f"🎬 REEL: {m.titulo} · tema: {th.name}")
+    console.print(f"👑 Intro: {intro_clip.titulo}")
+
+    with tempfile.TemporaryDirectory(prefix="cinereel_") as tmp:
+        workdir = Path(tmp)
+        rendered: list[Path] = []
+
+        with console.status("Renderizando intro..."):
+            rendered.append(render_clip(intro_clip, th.look, workdir, as_intro=True,
+                                        intro_lines=(th.intro_line1, m.titulo)))
+        console.print("✅ Intro lista")
+
+        for clip in body:
+            with console.status(f"Renderizando {clip.titulo}..."):
+                rendered.append(render_clip(clip, th.look, workdir))
+            console.print(f"✅ {clip.titulo}")
+
+        with console.status("Concatenando secuencia maestra..."):
+            reel = concat(rendered, workdir / "reel.mp4")
+
+        out_dir = export(m, reel, slug)
+
+    console.rule("🏆 ENTREGA")
+    for f in sorted(out_dir.iterdir()):
+        console.print(f"   {f}")
+
+
+# ------------------------------------------------------------------
+@scene_app.command("ls")
+def scene_ls(tag: Optional[str] = typer.Option(None)):
+    """Lista las escenas del banco (opcionalmente filtradas por tag)."""
+    movies = catalog.load_all()
+    table = Table(title=f"Banco de escenas ({catalog.scene_bank_dir()})")
+    for col in ("Película", "Año", "Escena", "In → Out", "Tags", "Int."):
+        table.add_column(col)
+    for mv in movies:
+        for s in mv.scenes:
+            if tag and tag not in s.tags:
+                continue
+            table.add_row(mv.title, str(mv.year), s.note or s.id,
+                          f"{s.in_} → {s.out}", ", ".join(s.tags), str(s.intensity))
+    console.print(table)
+
+
+@scene_app.command("index")
+def scene_index():
+    """Regenera movies.json (índice del banco)."""
+    path = catalog.rebuild_index()
+    console.print(f"✅ Índice regenerado: {path}")
+
+
+# ------------------------------------------------------------------
+@set_app.command("map")
+def set_map(image: Path, name: Optional[str] = typer.Option(None)):
+    """Mapea las 4 esquinas de la TV de un set (ventana interactiva OpenCV).
+    Guarda el JSON del set en scene_bank/sets/."""
+    import cv2
+    import numpy as np  # noqa: F401
+
+    img = cv2.imread(str(image))
+    if img is None:
+        console.print(f"[red]No se pudo leer {image}[/red]")
+        raise typer.Exit(1)
+
+    h, w = img.shape[:2]
+    scale = min(800 / h, 1.0)
+    view = cv2.resize(img, (int(w * scale), int(h * scale)))
+    points: list[list[int]] = []
+
+    def on_click(event, x, y, flags, params):
+        if event == cv2.EVENT_LBUTTONDOWN and len(points) < 4:
+            points.append([int(x / scale), int(y / scale)])
+            cv2.circle(view, (x, y), 5, (0, 0, 255), -1)
+            cv2.imshow("Mapeo de TV - 4 esquinas", view)
+
+    console.print("Clic en las 4 esquinas: Arriba-Izq → Arriba-Der → Abajo-Der → Abajo-Izq")
+    cv2.imshow("Mapeo de TV - 4 esquinas", view)
+    cv2.setMouseCallback("Mapeo de TV - 4 esquinas", on_click)
+    while len(points) < 4:
+        if cv2.waitKey(50) == 27:
+            raise typer.Exit(1)
+    cv2.destroyAllWindows()
+
+    set_name = name or image.stem
+    sets_dir = catalog.scene_bank_dir() / "sets"
+    sets_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(image, sets_dir / image.name)
+    data = {
+        "schema_version": 1, "name": set_name, "image": image.name,
+        "prompt": None, "seed": None, "tv_corners": points,
+        "screen_glow": 0.35, "ken_burns_zoom": 1.04, "compatible_moods": [],
+    }
+    dest = sets_dir / f"{set_name}.json"
+    dest.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    console.print(f"✅ Set guardado: {dest}")
+
+
+@app.command()
+def ambient(set_name: str, video: Path, inicio: str, fin: str,
+            output: Optional[Path] = typer.Option(None)):
+    """Renderiza un clip en Formato Ambiente (película dentro de la TV del set)."""
+    from .render.ambient import render_ambient
+    dest = output or config.resolve(config.load()["paths"]["output_dir"]) / \
+        f"ambient_{set_name}_{int(time.time())}.mp4"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with console.status(f"Renderizando Formato Ambiente ({set_name})..."):
+        render_ambient(set_name, str(video), inicio, fin, dest)
+    console.print(f"🏆 {dest}")
+
+
+if __name__ == "__main__":
+    app()

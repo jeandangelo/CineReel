@@ -1,0 +1,180 @@
+"""Motor de dirección de arte: overlays tipográficos del reel.
+
+Unifica lo que antes vivía duplicado en extractor.py e intro_generator.py.
+Renderiza a 2x y reduce con LANCZOS para bordes limpios. Si no existe la
+plantilla base (assets/templates/*.png) genera un degradado programático,
+así el proyecto funciona recién clonado.
+
+Todas las coordenadas verticales salen de geometry.Layout: la tipografía
+vive dentro del recorte 3:4 del grid y fuera de la UI de Instagram.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from .. import config
+from .geometry import Layout, layout
+
+RGB = tuple[int, int, int]
+STARS = "\u2605" * 5  # ★★★★★
+STAR_GREEN = (0, 224, 84)  # verde Letterboxd
+
+
+# ------------------------------------------------------------------
+# Recursos
+# ------------------------------------------------------------------
+
+def _font(key: str, size: int) -> ImageFont.FreeTypeFont:
+    path = config.resolve(config.load()["fonts"][key])
+    try:
+        return ImageFont.truetype(str(path), size)
+    except OSError:
+        try:  # fallback razonable multiplataforma
+            return ImageFont.truetype("DejaVuSerif.ttf" if key == "titulo" else "DejaVuSans.ttf", size)
+        except OSError:
+            return ImageFont.load_default()
+
+
+def _base_canvas(lay: Layout, template_name: str) -> Image.Image:
+    tpl = config.resolve(f"assets/templates/{template_name}")
+    if Path(tpl).exists():
+        return Image.open(tpl).convert("RGBA")
+    # Degradado programático: viñeta inferior para asentar la tipografía.
+    W, H = lay.canvas_w, lay.canvas_h
+    base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(base)
+    t_top, t_bottom = lay.text_zone
+    for y in range(t_top - 120, H):
+        alpha = int(min(max((y - (t_top - 120)) / 500, 0), 1) * 150)
+        draw.line([(0, y), (W, y)], fill=(0, 0, 0, alpha))
+    return base
+
+
+def _center_x(draw: ImageDraw.ImageDraw, text: str, font, canvas_w: int) -> int:
+    box = draw.textbbox((0, 0), text, font=font)
+    return (canvas_w - (box[2] - box[0])) // 2
+
+
+def _tracked_width(draw, text: str, font, tracking: int) -> int:
+    w = 0
+    for ch in text:
+        w += draw.textbbox((0, 0), ch, font=font)[2] + tracking
+    return w - tracking
+
+
+def _draw_tracked(draw, x: int, y: int, text: str, font, fill, tracking: int) -> None:
+    cx = x
+    for ch in text:
+        draw.text((cx, y), ch, font=font, fill=fill)
+        cx += draw.textbbox((0, 0), ch, font=font)[2] + tracking
+
+
+# ------------------------------------------------------------------
+# Overlay de clip (layout Letterboxd)
+# ------------------------------------------------------------------
+
+def clip_overlay(titulo: str, director: str, ano: str, rating: float,
+                 accent: RGB, dest: str) -> str:
+    lay = layout()
+    scale = 2
+    W, H = lay.canvas_w, lay.canvas_h
+    W2, H2 = W * scale, H * scale
+
+    base = _base_canvas(lay, "base_clip.png")
+
+    f_titulo = _font("titulo", 90 * scale)
+    f_info = _font("info", 32 * scale)
+    f_stars = _font("simbolos", 65 * scale)
+
+    # Posiciones verticales dentro de la zona de texto segura.
+    t_top, t_bottom = lay.text_zone
+    zone_h = t_bottom - t_top
+    y_titulo = (t_top + int(zone_h * 0.05)) * scale
+    y_director = (t_top + int(zone_h * 0.38)) * scale
+    y_linea = (t_top + int(zone_h * 0.52)) * scale
+    y_ano = (t_top + int(zone_h * 0.58)) * scale
+    y_stars = (t_top + int(zone_h * 0.74)) * scale
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    x_titulo = _center_x(probe, titulo.upper(), f_titulo, W2)
+    x_director = _center_x(probe, director.upper(), f_info, W2)
+    x_ano = _center_x(probe, ano, f_info, W2)
+    stars_box = probe.textbbox((0, 0), STARS, font=f_stars)
+    stars_w = stars_box[2] - stars_box[0]
+    x_stars = (W2 - stars_w) // 2
+
+    # --- Capa glow/sombra ---
+    glow = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    g = ImageDraw.Draw(glow)
+    g.text((x_titulo, y_titulo), titulo.upper(), font=f_titulo, fill=(*accent, 130))
+    for x, y, txt, fnt in ((x_director, y_director, director.upper(), f_info),
+                           (x_ano, y_ano, ano, f_info),
+                           (x_stars, y_stars, STARS, f_stars)):
+        g.text((x, y), txt, font=fnt, fill=(0, 0, 0, 180))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=8 * scale))
+
+    # --- Capa de texto ---
+    txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    d.text((x_titulo, y_titulo), titulo.upper(), font=f_titulo, fill=accent)
+    d.text((x_director, y_director), director.upper(), font=f_info, fill=(235, 235, 235))
+    half_line = 120 * scale
+    d.line([(W2 // 2 - half_line, y_linea), (W2 // 2 + half_line, y_linea)],
+           fill=(*accent, 100), width=scale)
+    d.text((x_ano, y_ano), ano, font=f_info, fill=(180, 180, 180))
+
+    # --- Estrellas con máscara de rating (sandbox aislado) ---
+    stars = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    ImageDraw.Draw(stars).text((x_stars, y_stars), STARS, font=f_stars, fill=(50, 50, 50, 200))
+    green = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    ImageDraw.Draw(green).text((x_stars, y_stars), STARS, font=f_stars, fill=STAR_GREEN)
+    mask = Image.new("L", (W2, H2), 0)
+    ImageDraw.Draw(mask).rectangle(
+        [0, 0, x_stars + stars_w * (rating / 5.0), H2], fill=255)
+    stars.paste(green, (0, 0), mask)
+    txt = Image.alpha_composite(txt, stars)
+
+    combined = Image.alpha_composite(glow, txt).resize((W, H), Image.Resampling.LANCZOS)
+    Image.alpha_composite(base, combined).save(dest)
+    return dest
+
+
+# ------------------------------------------------------------------
+# Overlay de intro
+# ------------------------------------------------------------------
+
+def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str) -> str:
+    lay = layout()
+    scale = 2
+    W, H = lay.canvas_w, lay.canvas_h
+    W2, H2 = W * scale, H * scale
+
+    base = _base_canvas(lay, "base_intro.png")
+    f_small = _font("info", 35 * scale)
+    f_big = _font("titulo", 110 * scale)
+
+    top, main = linea1.upper(), linea2.upper()
+    track_top, track_main = 20 * scale, 2 * scale
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    x_top = (W2 - _tracked_width(probe, top, f_small, track_top)) // 2
+    x_main = (W2 - _tracked_width(probe, main, f_big, track_main)) // 2
+    y_top = H2 // 2 - 120 * scale
+    y_main = H2 // 2 - 20 * scale
+
+    shadow = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    s = ImageDraw.Draw(shadow)
+    _draw_tracked(s, x_top, y_top, top, f_small, (0, 0, 0, 200), track_top)
+    _draw_tracked(s, x_main, y_main, main, f_big, (0, 0, 0, 200), track_main)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
+
+    txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    d = ImageDraw.Draw(txt)
+    _draw_tracked(d, x_top, y_top, top, f_small, (240, 240, 240), track_top)
+    _draw_tracked(d, x_main, y_main, main, f_big, accent, track_main)
+
+    combined = Image.alpha_composite(shadow, txt).resize((W, H), Image.Resampling.LANCZOS)
+    Image.alpha_composite(base, combined).save(dest)
+    return dest

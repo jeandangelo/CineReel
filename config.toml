@@ -1,0 +1,52 @@
+# ============================================================
+# CineReel - Configuración central
+# Todo lo que antes vivía hardcodeado en el código, vive aquí.
+# ============================================================
+
+[paths]
+# Carpeta del banco de escenas (idealmente dentro de tu Drive clonado).
+# Ejemplo Windows: "G:/Mi unidad/CineReel/scene_bank"
+scene_bank = "scene_bank"
+# Binario de ffmpeg. "ffmpeg" si está en PATH, o ruta absoluta.
+ffmpeg = "ffmpeg"
+ffprobe = "ffprobe"
+output_dir = "output"
+
+[canvas]
+# Lienzo del reel (formato vertical de Instagram)
+width = 1080
+height = 1920
+fps = 24
+
+[screen]
+# "Pantalla de cine": marco FIJO donde vive el clip, sin importar
+# el aspecto de la película origen. Esto es lo que uniforma el feed.
+width = 1080
+height = 580
+# Borde superior de la pantalla dentro del lienzo.
+top = 560
+
+[safe_zones]
+# Zonas que la UI de Instagram tapa. Nada importante puede vivir ahí.
+top = 250
+bottom = 320
+right = 120
+# Recorte 3:4 del grid del perfil: franja vertical visible = height*3/4
+# centrada. Con canvas 1920 -> visible entre y=240 e y=1680.
+
+[fonts]
+titulo = "assets/fonts/playfair.ttf"
+info = "assets/fonts/montserrat.ttf"
+simbolos = "assets/fonts/seguisym.ttf"
+
+[render]
+crf = 18
+preset = "slow"
+audio_bitrate = "256k"
+fade_seconds = 1.2
+
+[audio]
+# Normalización de loudness (estándar social media)
+lufs = -14.0
+true_peak = -1.0
+lra = 11.0

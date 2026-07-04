@@ -1,0 +1,37 @@
+# --- Visual Studio / .NET / WPF ---
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+packages/
+TestResults/
+artifacts/
+
+# Secretos y configuración local (¡la API key de TMDB va aquí, no en el código!)
+appsettings.local.json
+appsettings.*.local.json
+secrets.json
+*.pfx
+
+# ReSharper / Rider
+_ReSharper*/
+.idea/
+
+# Publicación / instaladores
+publish/
+*.msi
+*.exe
+!tools/*.exe
+
+# Media pesada que no pertenece al repo
+*.mp4
+*.mkv
+*.avi
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
