@@ -199,9 +199,11 @@ El lienzo es 1080×1920, pero el reel vive en tres marcos a la vez:
 └──── 320px: caption+botones ─┘   (franja derecha ~120px: también muerta)
 ```
 
-- **Pantalla de cine fija**: hoy usas `crop=1080:min(600,ih)` que *recorta* la imagen (pierdes composición del director) y produce alturas variables. Cambio: `scale` para caber dentro de 1080×580 y `pad` hasta exactamente 1080×580. Toda película entra al mismo marco, con barras negras si su aspecto lo pide — como en un cine real. Resultado: el grid del perfil queda perfectamente alineado.
-- **Todo texto sube**: estrellas y año salen de la zona muerta inferior (hoy están a ~360px del borde: la UI de IG las tapa). Los cuatro elementos (título, director, año, rating) se reubican dentro del recorte 3:4.
-- **Cover frame**: cada build exporta también la portada (frame elegido + overlay) para que el grid sea consistente incluso antes del play.
+- ~~**Pantalla de cine fija**~~ **REVISADO (jul-2026, ref. @cinephile.sphere)**: la pantalla fija 1080×580 con fondo blur hacía visibles las barras del pad (fondo de otro color = "video pegado en un marco"). Nueva decisión, validada contra el feed de la inspiración:
+  - **Composición única — aspecto natural sobre negro puro**: todo clip (intro incluida) escala a la caja del recorte 3:4 (cualquier film landscape queda a ancho completo 1080) y se centra en el lienzo. Las zonas negras son lienzo real, no marco: no se leen como barras. Sigue sin recortarse jamás la composición original.
+  - **Intro — misma geometría, tipografía sobre la imagen**: "películas que he visto — MAYO" cae centrada sobre el clip (sombra difuminada para legibilidad, sin plantilla de fondo). Iterable por tema más adelante.
+- **Placa breve de título en escena**: título (Playfair) + estrellas del rating, ambos teñidos con el acento K-Means extraído del propio clip, centrados sobre la imagen. Visibles solo `render.title_seconds` (~2.8s) y luego fade-out alfa: se anuncia la película y después la fotografía respira sola. Director/año viven en `caption.txt`. (El layout Letterboxd completo se conserva en `overlay.clip_overlay` para temas editoriales futuros.)
+- **Cover full-bleed**: la portada es un frame de la escena de intro en resolución origen, recortado al centro en 9:16, sin overlay. Al subir el reel se elige esta portada y el grid queda 100% imagen de película, alineado y sin marcos.
 
 ### 5.2 Calidad de exportación (sobrevivir a Instagram)
 Instagram recomprime todo; la meta es entregarle el master más fácil de recomprimir bien:
@@ -268,6 +270,12 @@ Espacio de trabajo: `C:\Proyectos\CineReel` y `C:\Proyectos\MyCinema` como repos
 **Fase 1 — Refactor a paquete (el salto de calidad técnico).** Estructura de la sección 4, CLI, config.toml, deduplicación de color/overlay/filtros, geometría nueva (pantalla fija 1080×580 + safe zones), color multi-frame, loudnorm, encode CRF. Criterio de éxito: `cinereel build --manifest builds/mayo.json` reproduce tu reel de mayo con mejor calidad y feed-safe.
 
 **Fase 2 — Banco de escenas.** Esquemas JSON congelados en `SCHEMA.md`, `catalog.py` + `selector.py` en Python, marcador de escenas en MyCinema. Criterio: generar el reel mensual sin escribir un manifiesto a mano.
+
+**Fase 2.5 — Etiquetado híbrido (inspirado en la tesis C.I.N.E., jul-2026).** Dos niveles de clasificación que el selector combina:
+- **Nivel escena (manual, MyCinema)**: los tags de siempre (`monologo`, `violenta`, `plano-secuencia`...). Nadie más sabe qué pasa entre tu `in` y tu `out`; esto no se automatiza con metadatos externos.
+- **Nivel película (automático, CineReel)**: comando `cinereel enrich` que recorre `movies.json` y completa un bloque de metadatos por película — género, país, década, keywords, ids de director/actores — vía TMDB (ya integrado en MyCinema; sus *keywords* son casi-tags) y opcionalmente Wikidata/SPARQL para relaciones finas (premios, época de ambientación, conexiones actor↔director como el grafo de la tesis).
+- **El selector cruza ambos niveles**: `--tag violenta --pais KR`, "reel de los 2000s", "tres del mismo director", "actor en común". Es lo que arma reels *relacionados* sin etiquetar a mano.
+- Contrato: campo opcional nuevo en `movies.json` → `schema_version 2`, documentado en SCHEMA.md y reflejado en los modelos C# (MyCinema puede ignorarlo al leer). MyCinema no cambia su flujo: el enriquecimiento es responsabilidad de CineReel.
 
 **Fase 3 — Temas.** `Theme` como clase (paleta, LUT, grano, tipografía, ritmo, orden narrativo, plantilla de caption). Implementar `mensual`, `monologos`, `violentas`, `halloween`.
 

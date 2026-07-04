@@ -21,7 +21,7 @@ Documentos clave (leerlos antes de cambios grandes):
 
 ## Arquitectura (regla de oro: una sola autoridad por decisión)
 - `cinereel/render/geometry.py` — ÚNICA fuente del layout (lienzo 1080x1920,
-  pantalla fija 1080x580 en y=560, safe zones de la UI de IG, recorte 3:4 del grid).
+  modos intro/escena, safe zones de la UI de IG, recorte 3:4 del grid).
 - `cinereel/render/graph.py` — ÚNICO constructor del filter_complex de FFmpeg.
 - `cinereel/themes/` — cada tema es una decisión estética completa (LookSpec:
   eq/grano/LUT + textos de intro + hashtags). El grano va SOLO en el foreground.
@@ -29,10 +29,18 @@ Documentos clave (leerlos antes de cambios grandes):
 - `config.toml` — rutas y constantes. NUNCA hardcodear rutas en el código.
 
 ## Invariantes que no se negocian
-1. La pantalla del clip es FIJA (scale-to-fit + pad), jamás crop de la
-   composición original. Es lo que uniforma el feed.
-2. Todo texto vive dentro del recorte 3:4 y fuera de las safe zones
-   (validado por `layout().validate()`; `cinereel doctor` debe salir en verde).
+1. Composición única (decisión jul-2026, ref. @cinephile.sphere): todo
+   clip — intro incluida — va a aspecto natural, escalado a la caja 3:4
+   del grid y centrado sobre negro puro. Sin plantillas ni fondos blur.
+   Jamás se recorta la composición original del video. La intro se
+   distingue solo por su tipografía sobre la imagen.
+2. Texto de escena: placa breve de título + estrellas del rating, teñidos
+   con el acento K-Means del propio clip, centrados sobre la imagen SOLO
+   los primeros segundos (`render.title_seconds`, fade-out alfa); después
+   la escena queda limpia. Director/año/info viven en el caption. Todo
+   elemento visible queda dentro del recorte 3:4 y fuera de las safe
+   zones (`cinereel doctor` debe salir en verde). La portada (cover.jpg)
+   es un frame a sangre completa 9:16, sin overlay — uniforma el grid.
 3. Export: libx264 CRF (no bitrate fijo), preset slow, BT.709, yuv420p, 24fps.
 4. Audio: loudnorm 2 pasadas a -14 LUFS antes de los fades.
 5. En Formato Ambiente, el Ken Burns se aplica al frame COMPUESTO

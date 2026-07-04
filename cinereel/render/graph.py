@@ -4,13 +4,15 @@ Antes este grafo vivía copiado en extractor.py e intro_generator.py.
 Ahora hay una sola función; cambiar el look del proyecto es tocar esto.
 
 Cambios clave respecto al original:
-- Pantalla de cine FIJA (scale-to-fit + pad a screen_w x screen_h):
-  toda película entra al mismo marco sin recortar la composición,
-  y el feed queda geométricamente uniforme.
+- Composición única (decisión jul-2026, ref. @cinephile.sphere): todo
+  clip — intro incluida — conserva su aspecto natural, escala a la caja
+  3:4 del grid sin recortar la composición y se centra sobre negro puro.
+  Las barras son lienzo negro real, no un marco visible. La intro se
+  distingue solo por su overlay tipográfico sobre la imagen.
 - Look (eq/grano/unsharp/LUT) parametrizado por el Theme y anulable
   por escena con look_override="none".
-- Grano solo en el foreground: no gastamos el bitrate de Instagram
-  en ruido sobre el fondo desenfocado.
+- Grano solo sobre la imagen del clip (se aplica antes del pad): no
+  gastamos el bitrate de Instagram en ruido sobre las barras.
 """
 from __future__ import annotations
 
@@ -37,35 +39,51 @@ class LookSpec:
         return cls(contrast=1.0, saturation=1.0, gamma=1.0, grain=0, unsharp=0.0)
 
 
-def clip_filter(duration: float, look: LookSpec, fade: float | None = None) -> str:
+def _look_chain(look: LookSpec) -> list[str]:
+    chain: list[str] = []
+    if look.contrast != 1.0 or look.saturation != 1.0 or look.gamma != 1.0:
+        chain.append(f"eq=contrast={look.contrast}:saturation={look.saturation}:gamma={look.gamma}")
+    if look.lut:
+        lut_path = config.resolve(look.lut)
+        if Path(lut_path).exists():
+            chain.append(f"lut3d='{lut_path.as_posix()}'")
+    if look.unsharp > 0:
+        chain.append(f"unsharp=3:3:{look.unsharp}")
+    if look.grain > 0:
+        chain.append(f"noise=alls={look.grain}:allf=t+u")
+    chain.extend(look.extra_fg)
+    return chain
+
+
+def clip_filter(duration: float, look: LookSpec, fade: float | None = None,
+                overlay_seconds: float | None = None) -> str:
+    """Aspecto natural centrado sobre negro puro (intro y escenas).
+    El look va antes del pad para que grano/eq no toquen las barras.
+
+    overlay_seconds=None deja el overlay [1:v] visible todo el clip (intro);
+    con un valor, la placa de título se desvanece (fade alfa) tras esos
+    segundos y la escena queda limpia."""
     lay = layout()
     cfg = config.load()
     fade = cfg["render"]["fade_seconds"] if fade is None else fade
     fade_out = max(duration - fade, 0)
 
+    box_w, box_h = lay.scene_box
     fg_chain = [
-        f"scale={lay.screen_w}:{lay.screen_h}:force_original_aspect_ratio=decrease:flags=lanczos",
-        f"pad={lay.screen_w}:{lay.screen_h}:(ow-iw)/2:(oh-ih)/2:color=black",
+        f"scale={box_w}:{box_h}:force_original_aspect_ratio=decrease:flags=lanczos",
+        *_look_chain(look),
+        f"pad={lay.canvas_w}:{lay.canvas_h}:(ow-iw)/2:(oh-ih)/2:color=black",
     ]
-    if look.contrast != 1.0 or look.saturation != 1.0 or look.gamma != 1.0:
-        fg_chain.append(f"eq=contrast={look.contrast}:saturation={look.saturation}:gamma={look.gamma}")
-    if look.lut:
-        lut_path = config.resolve(look.lut)
-        if Path(lut_path).exists():
-            fg_chain.append(f"lut3d='{lut_path.as_posix()}'")
-    if look.unsharp > 0:
-        fg_chain.append(f"unsharp=3:3:{look.unsharp}")
-    if look.grain > 0:
-        fg_chain.append(f"noise=alls={look.grain}:allf=t+u")
-    fg_chain.extend(look.extra_fg)
-
+    if overlay_seconds is None:
+        title_part = f"[fg][1:v]overlay=0:0[with_text];"
+    else:
+        title_part = (
+            f"[1:v]format=rgba,fade=t=out:st={overlay_seconds}:d=0.8:alpha=1[title];"
+            f"[fg][title]overlay=0:0[with_text];"
+        )
     return (
-        f"[0:v]setpts=PTS-STARTPTS,fps=fps={lay.fps},split=2[bg_src][fg_src];"
-        f"[bg_src]scale=-2:{lay.canvas_h},crop={lay.canvas_w}:{lay.canvas_h},"
-        f"boxblur=40:2,colorchannelmixer=rr=0.4:gg=0.4:bb=0.4[bg];"
-        f"[fg_src]{','.join(fg_chain)}[fg];"
-        f"[bg][fg]overlay=(W-w)/2:{lay.screen_top}[mixed];"
-        f"[mixed][1:v]overlay=0:0[with_text];"
+        f"[0:v]setpts=PTS-STARTPTS,fps=fps={lay.fps},{','.join(fg_chain)}[fg];"
+        + title_part +
         f"[with_text]fade=t=in:st=0:d={fade},fade=t=out:st={fade_out}:d={fade},"
         f"setsar=1,format=yuv420p"
     )

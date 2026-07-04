@@ -6,7 +6,7 @@
 [paths]
 # Carpeta del banco de escenas (idealmente dentro de tu Drive clonado).
 # Ejemplo Windows: "G:/Mi unidad/CineReel/scene_bank"
-scene_bank = "scene_bank"
+scene_bank = "X:/CineReel/scene_bank"
 # Binario de ffmpeg. "ffmpeg" si está en PATH, o ruta absoluta.
 ffmpeg = "ffmpeg"
 ffprobe = "ffprobe"
@@ -44,6 +44,9 @@ crf = 18
 preset = "slow"
 audio_bitrate = "256k"
 fade_seconds = 1.2
+# Segundos que la placa de título+rating queda visible al inicio de cada
+# escena antes de su fade-out alfa (la intro no la usa: su texto es fijo).
+title_seconds = 2.8
 
 [audio]
 # Normalización de loudness (estándar social media)

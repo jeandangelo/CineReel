@@ -13,12 +13,22 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Optional
 
 import typer
+
+# Las consolas Windows heredan cp1252 y revientan con los emojis del
+# reporte; forzamos UTF-8 en la salida (no requiere chcp 65001).
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
 from rich.console import Console
 from rich.table import Table
 
@@ -65,9 +75,8 @@ def doctor():
             console.print(f"❌ layout: {p}")
     else:
         lay = layout()
-        console.print(f"✅ layout: pantalla {lay.screen_w}x{lay.screen_h} en y={lay.screen_top}, "
-                      f"texto en y=[{lay.text_zone[0]}, {lay.text_zone[1]}], "
-                      f"grid 3:4 = y=[{lay.grid_crop_top}, {lay.grid_crop_bottom}]")
+        console.print(f"✅ layout: clips (intro incluida) caja {lay.scene_box[0]}x{lay.scene_box[1]} "
+                      f"sobre negro, grid 3:4 = y=[{lay.grid_crop_top}, {lay.grid_crop_bottom}]")
 
     raise typer.Exit(0 if ok else 1)
 
@@ -122,6 +131,10 @@ def build(
 
     console.rule(f"🎬 REEL: {m.titulo} · tema: {th.name}")
     console.print(f"👑 Intro: {intro_clip.titulo}")
+    # Regla editorial: la intro nunca reutiliza la escena del cuerpo.
+    if narrative.intro_window(intro_clip) == (intro_clip.inicio, intro_clip.fin):
+        console.print("[yellow]⚠️  La intro reutiliza la escena del cuerpo; "
+                      "define intro_inicio/intro_fin distintos en el manifiesto.[/yellow]")
 
     with tempfile.TemporaryDirectory(prefix="cinereel_") as tmp:
         workdir = Path(tmp)

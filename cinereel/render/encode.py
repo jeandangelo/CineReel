@@ -14,7 +14,7 @@ from ..models import ClipSpec, parse_ts
 from . import audio as audio_mod
 from .color import vibrant_color
 from .graph import LookSpec, clip_filter
-from .overlay import clip_overlay, intro_overlay
+from .overlay import intro_overlay, scene_title_overlay
 
 
 def _ffmpeg() -> str:
@@ -64,24 +64,27 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
     raw = workdir / f"raw_{tag}.mp4"
     extract_raw(clip.archivo_origen.replace("\\", "/"), inicio, fin, raw)
 
+    # Acento K-Means del propio clip: tiñe la tipografía de intro y escena.
     accent = vibrant_color(str(raw))
 
     overlay_png = workdir / f"overlay_{tag}.png"
     if as_intro:
         l1, l2 = intro_lines or ("películas que he visto", clip.titulo)
         intro_overlay(l1, l2, accent, str(overlay_png))
+        title_secs = None  # la tipografía de la intro dura todo el clip
     else:
-        clip_overlay(clip.titulo, clip.director, clip.ano, float(clip.rating),
-                     accent, str(overlay_png))
+        # Placa breve de título+rating; el resto de la info va al caption.
+        scene_title_overlay(clip.titulo, float(clip.rating), accent, str(overlay_png))
+        title_secs = float(config.load()["render"]["title_seconds"])
 
     effective_look = LookSpec.none() if clip.look_override == "none" else look
-    vf = clip_filter(duration, effective_look)
+    vf = clip_filter(duration, effective_look, overlay_seconds=title_secs)
     fade = config.load()["render"]["fade_seconds"]
     af = audio_mod.audio_chain(str(raw), duration, fade)
 
     dest = workdir / f"{tag}.mp4"
     _run([
-        _ffmpeg(), "-y", "-i", str(raw), "-i", str(overlay_png),
+        _ffmpeg(), "-y", "-i", str(raw), "-loop", "1", "-i", str(overlay_png),
         "-filter_complex", vf, "-af", af,
         *_encode_args(),
         "-t", f"{duration:.3f}",

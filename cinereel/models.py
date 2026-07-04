@@ -97,6 +97,9 @@ class Manifest(BaseModel):
     titulo: str  # p. ej. "Mayo", "Monólogos Vol. 1"
     theme: str = "mensual"
     peliculas: list[ClipSpec]
+    # Timestamp (dentro de la película de la intro) del frame para la
+    # portada full-bleed. Sin él, se usa el punto medio de la intro.
+    cover_ts: Optional[str] = None
 
     @classmethod
     def from_legacy(cls, data: dict) -> "Manifest":
@@ -105,4 +108,5 @@ class Manifest(BaseModel):
             titulo=data.get("mes", data.get("titulo", "Reel")),
             theme=data.get("theme", "mensual"),
             peliculas=[ClipSpec(**p) for p in data["peliculas"]],
+            cover_ts=data.get("cover_ts"),
         )

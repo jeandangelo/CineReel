@@ -1,8 +1,14 @@
-"""Geometría del reel: lienzo, pantalla de cine fija y safe zones.
+"""Geometría del reel: lienzo, safe zones y los dos modos de composición.
 
 Este módulo es la ÚNICA autoridad sobre dónde vive cada cosa.
 El grafo de FFmpeg y el motor de overlays leen de aquí; si mañana
 Instagram cambia su UI, se ajusta config.toml y todo se recoloca.
+
+Composición única (decisión de julio 2026, ref. @cinephile.sphere):
+todo clip — intro incluida — conserva su aspecto natural, escalado a la
+caja del recorte 3:4 del grid y centrado sobre negro puro. Sin marco,
+sin fondo. La tipografía (intro permanente; título+rating de escena los
+primeros segundos) cae centrada sobre la imagen.
 """
 from __future__ import annotations
 
@@ -37,6 +43,13 @@ class Layout:
     @property
     def grid_crop_bottom(self) -> int:
         return self.canvas_h - self.grid_crop_top
+
+    @property
+    def scene_box(self) -> tuple[int, int]:
+        """Caja máxima del clip en modo escena: todo el recorte 3:4 del grid.
+        El clip escala a caber aquí con su aspecto natural (cualquier film
+        landscape queda a ancho completo) y se centra en el lienzo."""
+        return self.canvas_w, self.grid_crop_bottom - self.grid_crop_top
 
     @property
     def text_zone(self) -> tuple[int, int]:

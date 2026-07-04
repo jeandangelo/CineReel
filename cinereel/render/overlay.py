@@ -72,7 +72,62 @@ def _draw_tracked(draw, x: int, y: int, text: str, font, fill, tracking: int) ->
 
 
 # ------------------------------------------------------------------
-# Overlay de clip (layout Letterboxd)
+# Placa de título de escena (visible solo los primeros segundos)
+# ------------------------------------------------------------------
+
+def scene_title_overlay(titulo: str, rating: float, accent: RGB, dest: str) -> str:
+    """Título + estrellas del rating centrados sobre la imagen del clip,
+    ambos teñidos con el acento K-Means de la escena. El grafo FFmpeg los
+    desvanece tras render.title_seconds; después la escena queda limpia."""
+    lay = layout()
+    scale = 2
+    W, H = lay.canvas_w, lay.canvas_h
+    W2, H2 = W * scale, H * scale
+
+    f_titulo = _font("titulo", 92 * scale)
+    f_stars = _font("simbolos", 55 * scale)
+
+    # Centrado vertical sobre el clip (que vive centrado en el lienzo):
+    # dentro de la imagen incluso para un scope 2.39:1.
+    y_titulo = (H // 2 - 90) * scale
+    y_stars = (H // 2 + 50) * scale
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    x_titulo = _center_x(probe, titulo.upper(), f_titulo, W2)
+    stars_box = probe.textbbox((0, 0), STARS, font=f_stars)
+    stars_w = stars_box[2] - stars_box[0]
+    x_stars = (W2 - stars_w) // 2
+
+    # Sombra difuminada para legibilidad sobre cualquier fotografía.
+    shadow = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    s = ImageDraw.Draw(shadow)
+    s.text((x_titulo, y_titulo), titulo.upper(), font=f_titulo, fill=(0, 0, 0, 210))
+    s.text((x_stars, y_stars), STARS, font=f_stars, fill=(0, 0, 0, 210))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
+
+    txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    ImageDraw.Draw(txt).text((x_titulo, y_titulo), titulo.upper(),
+                             font=f_titulo, fill=accent)
+
+    # Estrellas con máscara de rating: llenas en acento, vacías en gris.
+    stars = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    ImageDraw.Draw(stars).text((x_stars, y_stars), STARS, font=f_stars,
+                               fill=(120, 120, 120, 180))
+    filled = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    ImageDraw.Draw(filled).text((x_stars, y_stars), STARS, font=f_stars, fill=accent)
+    mask = Image.new("L", (W2, H2), 0)
+    ImageDraw.Draw(mask).rectangle(
+        [0, 0, x_stars + stars_w * (rating / 5.0), H2], fill=255)
+    stars.paste(filled, (0, 0), mask)
+    txt = Image.alpha_composite(txt, stars)
+
+    combined = Image.alpha_composite(shadow, txt).resize((W, H), Image.Resampling.LANCZOS)
+    combined.save(dest)
+    return dest
+
+
+# ------------------------------------------------------------------
+# Overlay de clip (layout Letterboxd — conservado para temas editoriales)
 # ------------------------------------------------------------------
 
 def clip_overlay(titulo: str, director: str, ano: str, rating: float,
@@ -146,12 +201,15 @@ def clip_overlay(titulo: str, director: str, ano: str, rating: float,
 # ------------------------------------------------------------------
 
 def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str) -> str:
+    """Tipografía de la intro sobre lienzo transparente: las letras caen
+    sobre la imagen del clip (centrado en el lienzo, igual que la escena).
+    La sombra difuminada garantiza legibilidad sin plantilla de fondo."""
     lay = layout()
     scale = 2
     W, H = lay.canvas_w, lay.canvas_h
     W2, H2 = W * scale, H * scale
 
-    base = _base_canvas(lay, "base_intro.png")
+    base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     f_small = _font("info", 35 * scale)
     f_big = _font("titulo", 110 * scale)
 

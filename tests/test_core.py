@@ -34,12 +34,26 @@ def test_layout_is_feed_safe():
     assert lay.screen_top >= lay.grid_crop_top
 
 
-def test_filter_graph_contains_fixed_screen():
+def test_filter_graph_scene_is_natural_on_black():
     lay = layout()
+    box_w, box_h = lay.scene_box
     vf = clip_filter(duration=12.0, look=LookSpec(grain=5))
-    assert f"pad={lay.screen_w}:{lay.screen_h}" in vf
-    assert "force_original_aspect_ratio=decrease" in vf
-    assert "noise=alls=5" in vf
+    # Aspecto natural dentro de la caja 3:4, centrado en lienzo negro.
+    assert f"scale={box_w}:{box_h}:force_original_aspect_ratio=decrease" in vf
+    assert f"pad={lay.canvas_w}:{lay.canvas_h}" in vf
+    # Sin fondo blur: el negro es lienzo real.
+    assert "boxblur" not in vf
+    # El grano va antes del pad (solo sobre la imagen, no las barras).
+    assert vf.index("noise=alls=5") < vf.index(f"pad={lay.canvas_w}")
     # look_override="none" no debe meter eq ni grano
     vf_clean = clip_filter(duration=12.0, look=LookSpec.none())
     assert "eq=" not in vf_clean and "noise=" not in vf_clean
+
+
+def test_title_card_fades_out_only_for_scenes():
+    # Escena: la placa de título se desvanece (fade alfa) tras title_seconds.
+    vf = clip_filter(duration=12.0, look=LookSpec.none(), overlay_seconds=2.8)
+    assert "fade=t=out:st=2.8" in vf and "alpha=1" in vf
+    # Intro: su tipografía queda visible todo el clip.
+    vf_intro = clip_filter(duration=12.0, look=LookSpec.none())
+    assert "alpha=1" not in vf_intro
