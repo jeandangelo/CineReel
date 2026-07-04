@@ -58,8 +58,11 @@ uv run pytest                                           # correr SIEMPRE antes d
 
 ## Entorno
 Windows 11, Python 3.12 + uv, FFmpeg full (gyan). Las películas están en
-`X:\Peliculas` (unidad rclone/Drive). El `scene_bank` real vive en el Drive
-clonado; su ruta se configura en `config.toml → paths.scene_bank`.
+`X:\Peliculas` (unidad rclone/Drive). El `scene_bank` vive LOCAL en
+`C:\CineReel\scene_bank` (config.toml → paths.scene_bank; misma ruta en
+MyCinema `%LOCALAPPDATA%\MyCinema\settings.json`): escribir JSONs sobre la
+unidad rclone mientras VLC streamea de ella da IOException — el respaldo a
+Drive es un `rclone copy` aparte, nunca acceso directo.
 
 ## Estilo
 Comentarios y mensajes en español. Commits chicos con mensajes descriptivos.

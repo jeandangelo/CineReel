@@ -4,9 +4,11 @@
 # ============================================================
 
 [paths]
-# Carpeta del banco de escenas (idealmente dentro de tu Drive clonado).
-# Ejemplo Windows: "G:/Mi unidad/CineReel/scene_bank"
-scene_bank = "X:/CineReel/scene_bank"
+# Banco de escenas: LOCAL a propósito (decisión jul-2026). Escribir/leer
+# JSONs sobre la unidad rclone mientras VLC streamea de ella provocaba
+# IOException del dispositivo. El respaldo a Drive es un rclone copy
+# aparte, nunca acceso directo. Misma ruta que MyCinema settings.json.
+scene_bank = "C:/CineReel/scene_bank"
 # Binario de ffmpeg. "ffmpeg" si está en PATH, o ruta absoluta.
 ffmpeg = "ffmpeg"
 ffprobe = "ffprobe"
