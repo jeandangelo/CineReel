@@ -91,5 +91,7 @@ Reglas:
 proyecto `ig` original (clave `mes`). Ver `builds/mayo_legacy.json` de ejemplo.
 Campos opcionales: `cover_ts` (`HH:MM:SS[.mmm]`, timestamp dentro de la película
 de la intro) elige el frame de la portada full-bleed; sin él se usa el punto
-medio de la escena de intro. Regla editorial: la película que abre define
+medio de la escena de intro. `cover_align` (0.0 izq – 1.0 der) fija la posición
+horizontal del recorte 9:16; sin él, la portada se centra en el rostro detectado
+(OpenCV) o en el centro del frame. Regla editorial: la película que abre define
 `intro_inicio`/`intro_fin` DISTINTOS de su escena del cuerpo (el build lo avisa).

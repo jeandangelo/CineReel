@@ -13,11 +13,49 @@ from ..narrative import intro_window, pick_intro
 from .captions import build_caption
 
 
+def _caja_9x16(ancho: int, alto: int, align: float) -> tuple[int, int, int, int]:
+    """Ventana de recorte 9:16 dentro de un frame ancho x alto, con su centro
+    horizontal en align (0.0 = izquierda ... 1.0 = derecha), sin salirse."""
+    target = 9 / 16
+    if ancho / alto > target:  # film landscape: recorte vertical
+        w = int(alto * target)
+        cx = int(align * ancho)
+        left = min(max(cx - w // 2, 0), ancho - w)
+        return left, 0, left + w, alto
+    h = int(ancho / target)
+    top = (alto - h) // 2
+    return 0, top, ancho, top + h
+
+
+def _alinear_al_sujeto(frame_path: Path) -> float | None:
+    """x relativo (0-1) del rostro más grande del frame, o None si no hay.
+    Detector YuNet (cv2.FaceDetectorYN): OpenCV 5 eliminó las cascadas Haar
+    y YuNet además rinde mejor con rostros chicos o de perfil."""
+    import cv2
+
+    modelo = config.resolve("assets/models/face_detection_yunet_2023mar.onnx")
+    if not Path(modelo).exists():
+        return None
+    img = cv2.imread(str(frame_path))
+    if img is None:
+        return None
+
+    alto, ancho = img.shape[:2]
+    detector = cv2.FaceDetectorYN.create(
+        str(modelo), "", (ancho, alto), score_threshold=0.6)
+    _, caras = detector.detect(img)
+    if caras is None or len(caras) == 0:
+        return None
+
+    x, _, w, _ = max(caras, key=lambda c: float(c[2]) * float(c[3]))[:4]
+    return float(x + w / 2) / ancho
+
+
 def _fullbleed_cover(manifest: Manifest, out_dir: Path) -> Path:
     """Portada a sangre completa, estilo cinephile: un frame de la escena
-    de intro en resolución origen, recortado al centro en 9:16 y escalado
-    a lienzo completo. Sin overlay ni barras: el grid del perfil muestra
-    solo imagen de película."""
+    de intro en resolución origen, recortado en 9:16 y escalado a lienzo
+    completo. Sin overlay ni barras. El recorte se centra en el sujeto:
+    cover_align manual > rostro detectado > centro."""
     intro = pick_intro(manifest)
     if manifest.cover_ts:
         mid = parse_ts(manifest.cover_ts)
@@ -33,16 +71,15 @@ def _fullbleed_cover(manifest: Manifest, out_dir: Path) -> Path:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
+    align = manifest.cover_align
+    if align is None:
+        align = _alinear_al_sujeto(frame)
+    if align is None:
+        align = 0.5
+
     cover = out_dir / "cover.jpg"
     with Image.open(frame) as im:
-        W, H = im.size
-        target = 9 / 16
-        if W / H > target:  # film landscape: recorte vertical centrado
-            new_w = int(H * target)
-            box = ((W - new_w) // 2, 0, (W + new_w) // 2, H)
-        else:
-            new_h = int(W / target)
-            box = (0, (H - new_h) // 2, W, (H + new_h) // 2)
+        box = _caja_9x16(im.width, im.height, align)
         im.crop(box).resize((1080, 1920), Image.Resampling.LANCZOS) \
           .convert("RGB").save(cover, quality=92)
     frame.unlink(missing_ok=True)

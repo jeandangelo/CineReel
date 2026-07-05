@@ -100,6 +100,10 @@ class Manifest(BaseModel):
     # Timestamp (dentro de la película de la intro) del frame para la
     # portada full-bleed. Sin él, se usa el punto medio de la intro.
     cover_ts: Optional[str] = None
+    # Posición horizontal del recorte 9:16 de la portada: 0.0 = borde
+    # izquierdo, 0.5 = centro, 1.0 = derecho. Sin él, se detecta el
+    # rostro del sujeto (OpenCV) y se centra ahí; si no hay rostro, centro.
+    cover_align: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
     @classmethod
     def from_legacy(cls, data: dict) -> "Manifest":
@@ -109,4 +113,5 @@ class Manifest(BaseModel):
             theme=data.get("theme", "mensual"),
             peliculas=[ClipSpec(**p) for p in data["peliculas"]],
             cover_ts=data.get("cover_ts"),
+            cover_align=data.get("cover_align"),
         )

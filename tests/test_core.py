@@ -57,3 +57,15 @@ def test_title_card_fades_out_only_for_scenes():
     # Intro: su tipografía queda visible todo el clip.
     vf_intro = clip_filter(duration=12.0, look=LookSpec.none())
     assert "alpha=1" not in vf_intro
+
+
+def test_cover_crop_box_respeta_bordes():
+    from cinereel.publish.exporter import _caja_9x16
+    # Frame scope 2048x858: la ventana 9:16 mide 482px de ancho.
+    l, t, r, b = _caja_9x16(2048, 858, 0.5)
+    assert (r - l, b - t) == (482, 858) and l == (2048 - 482) // 2
+    # Sujeto pegado a un borde: la caja se clava al borde sin salirse.
+    l, t, r, b = _caja_9x16(2048, 858, 1.0)
+    assert r == 2048 and l == 2048 - 482
+    l, t, r, b = _caja_9x16(2048, 858, 0.0)
+    assert l == 0
