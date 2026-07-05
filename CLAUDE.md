@@ -40,7 +40,8 @@ Documentos clave (leerlos antes de cambios grandes):
    la escena queda limpia. Director/año/info viven en el caption. Todo
    elemento visible queda dentro del recorte 3:4 y fuera de las safe
    zones (`cinereel doctor` debe salir en verde). La portada (cover.jpg)
-   es un frame a sangre completa 9:16, sin overlay — uniforma el grid.
+   es un frame recortado 3:4 centrado en el sujeto sobre lienzo negro
+   9:16, sin overlay — el grid la muestra a sangre completa y nítida.
 3. Export: libx264 CRF (no bitrate fijo), preset slow, BT.709, yuv420p, 24fps.
 4. Audio: loudnorm 2 pasadas a -14 LUFS antes de los fades.
 5. En Formato Ambiente, el Ken Burns se aplica al frame COMPUESTO

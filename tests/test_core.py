@@ -60,12 +60,13 @@ def test_title_card_fades_out_only_for_scenes():
 
 
 def test_cover_crop_box_respeta_bordes():
-    from cinereel.publish.exporter import _caja_9x16
-    # Frame scope 2048x858: la ventana 9:16 mide 482px de ancho.
-    l, t, r, b = _caja_9x16(2048, 858, 0.5)
-    assert (r - l, b - t) == (482, 858) and l == (2048 - 482) // 2
+    from cinereel.publish.exporter import _caja_recorte
+    # Frame scope 2048x858: la ventana 3:4 mide 643px de ancho.
+    l, t, r, b = _caja_recorte(2048, 858, 0.5)
+    assert (r - l, b - t) == (643, 858)
+    assert abs((l + r) // 2 - 1024) <= 1  # centrada en el align pedido
     # Sujeto pegado a un borde: la caja se clava al borde sin salirse.
-    l, t, r, b = _caja_9x16(2048, 858, 1.0)
-    assert r == 2048 and l == 2048 - 482
-    l, t, r, b = _caja_9x16(2048, 858, 0.0)
+    l, t, r, b = _caja_recorte(2048, 858, 1.0)
+    assert r == 2048 and l == 2048 - 643
+    l, t, r, b = _caja_recorte(2048, 858, 0.0)
     assert l == 0

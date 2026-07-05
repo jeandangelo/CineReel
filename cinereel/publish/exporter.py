@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from .. import config
 from ..models import Manifest, parse_ts
@@ -13,16 +13,16 @@ from ..narrative import intro_window, pick_intro
 from .captions import build_caption
 
 
-def _caja_9x16(ancho: int, alto: int, align: float) -> tuple[int, int, int, int]:
-    """Ventana de recorte 9:16 dentro de un frame ancho x alto, con su centro
-    horizontal en align (0.0 = izquierda ... 1.0 = derecha), sin salirse."""
-    target = 9 / 16
-    if ancho / alto > target:  # film landscape: recorte vertical
-        w = int(alto * target)
+def _caja_recorte(ancho: int, alto: int, align: float,
+                  ratio: float = 3 / 4) -> tuple[int, int, int, int]:
+    """Ventana de recorte ratio (ancho/alto) dentro de un frame ancho x alto,
+    con su centro horizontal en align (0.0 = izq ... 1.0 = der), sin salirse."""
+    if ancho / alto > ratio:  # film landscape: recorte vertical
+        w = int(alto * ratio)
         cx = int(align * ancho)
         left = min(max(cx - w // 2, 0), ancho - w)
         return left, 0, left + w, alto
-    h = int(ancho / target)
+    h = int(ancho / ratio)
     top = (alto - h) // 2
     return 0, top, ancho, top + h
 
@@ -52,10 +52,11 @@ def _alinear_al_sujeto(frame_path: Path) -> float | None:
 
 
 def _fullbleed_cover(manifest: Manifest, out_dir: Path) -> Path:
-    """Portada a sangre completa, estilo cinephile: un frame de la escena
-    de intro en resolución origen, recortado en 9:16 y escalado a lienzo
-    completo. Sin overlay ni barras. El recorte se centra en el sujeto:
-    cover_align manual > rostro detectado > centro."""
+    """Portada estilo cinephile: frame de la intro recortado en 3:4 centrado
+    en el sujeto (cover_align manual > rostro detectado > centro), colocado
+    en el área del grid sobre lienzo negro 1080x1920. El grid del perfil
+    (recorte 3:4 central) lo muestra a sangre completa; el 3:4 estira 33%
+    menos que un 9:16 directo, así que llega mucho más nítido. Sin overlay."""
     intro = pick_intro(manifest)
     if manifest.cover_ts:
         mid = parse_ts(manifest.cover_ts)
@@ -79,9 +80,14 @@ def _fullbleed_cover(manifest: Manifest, out_dir: Path) -> Path:
 
     cover = out_dir / "cover.jpg"
     with Image.open(frame) as im:
-        box = _caja_9x16(im.width, im.height, align)
-        im.crop(box).resize((1080, 1920), Image.Resampling.LANCZOS) \
-          .convert("RGB").save(cover, quality=92)
+        box = _caja_recorte(im.width, im.height, align)
+        recorte = im.crop(box).resize((1080, 1440), Image.Resampling.LANCZOS)
+        # Unsharp suave: recupera la nitidez que se pierde al escalar.
+        recorte = recorte.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
+
+        lienzo = Image.new("RGB", (1080, 1920), (0, 0, 0))
+        lienzo.paste(recorte.convert("RGB"), (0, (1920 - 1440) // 2))
+        lienzo.save(cover, quality=95)
     frame.unlink(missing_ok=True)
     return cover
 
