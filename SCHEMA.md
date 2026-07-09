@@ -1,8 +1,10 @@
 # SCHEMA.md — Contrato de datos MyCinema ⇄ CineReel
 
-**schema_version actual: 1.** Este documento es la fuente de verdad. Cualquier cambio
-al esquema sube la versión y se refleja en `cinereel/models.py` (Python) y en los
-modelos C# de MyCinema. Ninguna de las dos apps asume campos no documentados aquí.
+**Versiones actuales: scenes/movies/sets `schema_version 1`, tags.json `schema_version 2`.**
+Cada archivo versiona por separado. Este documento es la fuente de verdad. Cualquier
+cambio al esquema sube la versión del archivo afectado y se refleja en
+`cinereel/models.py` (Python) y en los modelos C# de MyCinema (`Models/SceneBank.cs`).
+Ninguna de las dos apps asume campos no documentados aquí.
 
 ## Ubicación
 Carpeta compartida en el Drive clonado (configurable en `config.toml → paths.scene_bank`):
@@ -61,13 +63,34 @@ Reglas:
 ]}
 ```
 
-## tags.json
+## tags.json — schema_version 2 (jul-2026)
+El vocabulario pasó de lista plana a grupos. Los grupos son información real,
+no cosmética: convierten "¿cómo etiqueto esto?" en tres preguntas chicas.
+
 ```json
-{"schema_version": 1, "tags": [
-  "monologo", "inspirador", "violenta", "iconica", "estetica", "halloween",
-  "terror", "plano-secuencia", "apertura", "final", "romance", "nostalgico"
-]}
+{
+  "schema_version": 2,
+  "groups": {
+    "funcion":   ["apertura", "final", "monologo", "plano-secuencia"],
+    "contenido": ["violenta", "romance", "iconica"],
+    "estetica":  ["estetica", "nostalgico", "inspirador", "halloween"]
+  }
+}
 ```
+
+Reglas:
+- Los tags dentro de las escenas (`scenes/<tmdb_id>.json`) NO cambian de forma:
+  siguen siendo una lista plana de strings. Solo cambia el vocabulario.
+- `terror` se eliminó del vocabulario: es género de película, no tag de escena
+  (lo cubrirá `cinereel enrich`, Fase 2.5). `halloween` sigue siendo tag de
+  escena: una escena puede ser halloween-worthy en una película que no es de terror.
+- Tags nuevos creados por el usuario van al grupo `contenido` (grupo por defecto).
+- **Migración v1 → v2** (la hace MyCinema al leer un tags.json v1): los tags
+  conocidos van a su grupo, los desconocidos a `contenido`, `terror` se descarta.
+  Se persiste una sola vez, con escritura atómica.
+- Los lectores (cinereel/models.py) deben aceptar TAMBIÉN v1 plano por
+  compatibilidad, aplanando los grupos cuando solo importa el conjunto de
+  tags válidos (al selector no le importa el grupo).
 
 ## sets/<nombre>.json — Formato Ambiente
 ```json
