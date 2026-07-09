@@ -7,11 +7,21 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from . import config
-from .models import MovieScenes
+from .models import MovieScenes, TagVocabulary
 
 
 def scene_bank_dir() -> Path:
     return config.resolve(config.load()["paths"]["scene_bank"])
+
+
+def load_tags() -> TagVocabulary:
+    """Vocabulario canónico (tags.json). Acepta v2 agrupado y v1 plano;
+    si el archivo no existe, vocabulario vacío."""
+    path = scene_bank_dir() / "tags.json"
+    if not path.exists():
+        return TagVocabulary()
+    with open(path, encoding="utf-8") as f:
+        return TagVocabulary.model_validate(json.load(f))
 
 
 def load_all(strict: bool = False) -> list[MovieScenes]:

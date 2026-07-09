@@ -68,6 +68,26 @@ class MovieScenes(BaseModel):
     scenes: list[Scene] = []
 
 
+class TagVocabulary(BaseModel):
+    """Archivo tags.json — vocabulario canónico de tags.
+
+    Desde schema_version 2 el vocabulario viene agrupado
+    (funcion/contenido/estetica); se acepta también el v1 plano por
+    compatibilidad. Al selector solo le importa el conjunto de tags
+    válidos, no el grupo: usar `all_tags`.
+    """
+    schema_version: int = 2
+    groups: dict[str, list[str]] = {}
+    # Solo presente en archivos v1 (lista plana).
+    tags: list[str] = []
+
+    @property
+    def all_tags(self) -> list[str]:
+        """Vocabulario aplanado, sin duplicados, preservando el orden."""
+        planos = [t for grupo in self.groups.values() for t in grupo] or self.tags
+        return list(dict.fromkeys(planos))
+
+
 # ---------------------------------------------------------------
 # Manifiesto (lo que consume el motor de render)
 # ---------------------------------------------------------------

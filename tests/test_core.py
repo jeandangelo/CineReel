@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from cinereel.models import Manifest, parse_ts
+from cinereel.models import Manifest, TagVocabulary, parse_ts
 from cinereel.narrative import body_order, pick_intro
 from cinereel.render.geometry import layout
 from cinereel.render.graph import LookSpec, clip_filter
@@ -24,6 +24,31 @@ def test_legacy_manifest():
     assert intro.titulo == "Oldboy"
     ratings = [float(c.rating) for c in body_order(m)]
     assert ratings == sorted(ratings)
+
+
+def test_tags_v2_agrupado():
+    # Formato actual del contrato: grupos funcion/contenido/estetica.
+    v2 = TagVocabulary.model_validate({
+        "schema_version": 2,
+        "groups": {
+            "funcion": ["apertura", "final", "monologo", "plano-secuencia"],
+            "contenido": ["violenta", "romance", "iconica"],
+            "estetica": ["estetica", "nostalgico", "inspirador", "halloween"],
+        },
+    })
+    assert v2.all_tags[:4] == ["apertura", "final", "monologo", "plano-secuencia"]
+    assert "halloween" in v2.all_tags and len(v2.all_tags) == 11
+
+
+def test_tags_v1_plano_compatible():
+    # Un tags.json v1 (lista plana) sigue siendo legible: el selector solo
+    # necesita el conjunto de tags válidos, no el grupo.
+    v1 = TagVocabulary.model_validate({
+        "schema_version": 1,
+        "tags": ["monologo", "violenta", "violenta", "terror"],
+    })
+    assert v1.all_tags == ["monologo", "violenta", "terror"]  # sin duplicados
+    assert v1.groups == {}
 
 
 def test_layout_is_feed_safe():
