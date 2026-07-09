@@ -25,3 +25,6 @@ assets/fonts/*.otf
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Config local de Claude Code (previews, permisos locales)
+.claude/
