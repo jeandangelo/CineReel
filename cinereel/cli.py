@@ -169,7 +169,8 @@ def build(
             with console.status(f"Renderizando {clip.titulo} ({i + 1}/{len(body)})..."):
                 rendered.append(render_clip(clip, th.look, workdir,
                                             show_title=th.title_card, speed=m.speed,
-                                            fade=fade_clip, mute=mute, idx=i + 1))
+                                            fade=fade_clip, mute=mute, idx=i + 1,
+                                            title_letters=m.title_letters if i == 0 else None))
             console.print(f"✅ [{i + 1:02d}/{len(body)}] {clip.titulo} · {clip.inicio}")
 
         if m.end_card_text:
@@ -182,8 +183,16 @@ def build(
                 if m.end_card_text:
                     total += m.end_card_seconds
                 reel_v = concat(rendered, workdir / "reel_video.mp4", with_audio=not mute)
+
+                # Primera escena con audio original: la música entra al terminar.
+                prefijo = None
+                if body and body[0].audio_original:
+                    prefijo = (body[0].archivo_origen.replace("\\", "/"),
+                               body[0].inicio, body[0].fin, m.speed)
+                    console.print("🎧 Escena 1 con audio original; música desde la escena 2")
+
                 with console.status("Preparando música (slowed + loudnorm)..."):
-                    pista = audio_mod.music_track(m.music, total, workdir)
+                    pista = audio_mod.music_track(m.music, total, workdir, prefijo=prefijo)
                 reel = master_music(reel_v, pista, total, m.music.fade_in,
                                     m.music.fade_out, workdir / "reel.mp4",
                                     diegetic=not mute)

@@ -96,6 +96,20 @@ def test_trance_filter_speed_sin_placa_y_corte_seco():
     assert "[1:v]" in vf_normal and "fade=t=in" in vf_normal and "setpts=2*PTS" not in vf_normal
 
 
+def test_titulo_letra_por_letra_escalonado():
+    from cinereel.render.graph import LetterTiming
+    lt = LetterTiming(count=3, in_start=1.0, in_step=0.4, in_dur=0.8,
+                      out_start=10.0, out_dur=1.2)
+    vf = clip_filter(duration=13.0, look=LookSpec.none(), fade=0,
+                     speed=0.5, overlay=False, letters=lt)
+    # Tres letras como entradas [1..3], cada una enciende 0.4s después
+    # de la anterior y todas se apagan juntas antes del final.
+    assert "[1:v]" in vf and "[2:v]" in vf and "[3:v]" in vf
+    assert "fade=t=in:st=1.000" in vf and "fade=t=in:st=1.400" in vf \
+        and "fade=t=in:st=1.800" in vf
+    assert vf.count("fade=t=out:st=10.000") == 3
+
+
 def test_slowed_chain_usa_asetrate_nunca_atempo():
     from cinereel.render.audio import slowed_chain
     chain = slowed_chain(0.5)

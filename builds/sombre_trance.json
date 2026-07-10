@@ -14,7 +14,8 @@
       "es_intro": false,
       "intro_inicio": null,
       "intro_fin": null,
-      "look_override": null
+      "look_override": null,
+      "audio_original": true
     },
     {
       "titulo": "Sombre",
@@ -75,7 +76,7 @@
       "rating": 3.5,
       "archivo_origen": "X:/Peliculas/Sombre/Sombre.mp4",
       "inicio": "01:00:19.755",
-      "fin": "01:00:21.081",
+      "fin": "01:00:20.755",
       "es_intro": false,
       "intro_inicio": null,
       "intro_fin": null,
@@ -139,8 +140,8 @@
       "ano": "1998",
       "rating": 3.5,
       "archivo_origen": "X:/Peliculas/Sombre/Sombre.mp4",
-      "inicio": "00:27:48.105",
-      "fin": "00:27:50.630",
+      "inicio": "00:27:49.105",
+      "fin": "00:27:52.630",
       "es_intro": false,
       "intro_inicio": null,
       "intro_fin": null,
@@ -178,7 +179,7 @@
       "ano": "1998",
       "rating": 3.5,
       "archivo_origen": "X:/Peliculas/Sombre/Sombre.mp4",
-      "inicio": "00:41:48.406",
+      "inicio": "00:41:46.406",
       "fin": "00:41:51.530",
       "es_intro": false,
       "intro_inicio": null,
@@ -190,7 +191,7 @@
   "speed": 0.5,
   "music": {
     "file": "C:/CineReel/audio/dam_keeper_the_cloud.mp3",
-    "start": "00:00:02",
+    "start": "00:00:00",
     "speed": 0.5,
     "mode": "slowed",
     "fade_in": 3.0,
@@ -200,6 +201,7 @@
   "end_card_text": null,
   "end_card_seconds": 3.0,
   "orden_seed": null,
+  "title_letters": "SOMBRE",
   "cover_ts": null,
   "cover_align": null
 }

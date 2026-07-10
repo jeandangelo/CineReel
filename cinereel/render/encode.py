@@ -13,8 +13,8 @@ from .. import config
 from ..models import ClipSpec, parse_ts
 from . import audio as audio_mod
 from .color import vibrant_color
-from .graph import LookSpec, clip_filter
-from .overlay import intro_overlay, scene_title_overlay
+from .graph import LetterTiming, LookSpec, clip_filter
+from .overlay import intro_overlay, scene_title_overlay, title_letter_overlays
 
 
 def _ffmpeg() -> str:
@@ -52,13 +52,15 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
                 as_intro: bool = False, intro_lines: tuple[str, str] | None = None,
                 show_title: bool = True, speed: float = 1.0,
                 fade: float | None = None, mute: bool = False,
-                idx: int = 0) -> Path:
+                idx: int = 0, title_letters: str | None = None) -> Path:
     """Renderiza un clip completo (o la intro) con la estética del tema.
 
     speed<1 ralentiza el video (la duración en pantalla = fuente/speed).
     show_title=False omite la placa de título (temas edit). mute=True
     descarta el audio diegético (cuando el reel lleva música externa).
-    fade=0 desactiva los fundidos por clip (corte seco)."""
+    fade=0 desactiva los fundidos por clip (corte seco).
+    title_letters: título letra por letra sobre este clip (edits), teñido
+    K-Means; aparece escalonado y se desvanece antes del final."""
     safe = "".join(c for c in clip.titulo if c.isalnum() or c in " _-").rstrip().replace(" ", "_")
     tag = "intro" if as_intro else f"clip_{idx:02d}_{safe}"
 
@@ -87,14 +89,33 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
         scene_title_overlay(clip.titulo, float(clip.rating), accent, str(overlay_png))
         title_secs = float(config.load()["render"]["title_seconds"])
 
+    # Título letra por letra (solo en clips sin placa ni intro).
+    letters = None
+    letter_pngs: list[str] = []
+    if title_letters and not has_overlay:
+        accent = vibrant_color(str(raw))
+        letter_pngs = title_letter_overlays(title_letters, accent, workdir)
+        n = len(letter_pngs)
+        letters = LetterTiming(
+            count=n,
+            in_start=min(1.2, screen_duration * 0.12),
+            in_step=min(0.4, max(0.15, screen_duration * 0.25 / max(n, 1))),
+            in_dur=0.8,
+            out_start=max(screen_duration * 0.6, screen_duration - 2.5),
+            out_dur=1.2,
+        )
+
     effective_look = LookSpec.none() if clip.look_override == "none" else look
     fade_val = config.load()["render"]["fade_seconds"] if fade is None else fade
     vf = clip_filter(screen_duration, effective_look, fade=fade_val,
-                     overlay_seconds=title_secs, speed=speed, overlay=has_overlay)
+                     overlay_seconds=title_secs, speed=speed, overlay=has_overlay,
+                     letters=letters)
 
     cmd = [_ffmpeg(), "-y", "-i", str(raw)]
     if has_overlay:
         cmd += ["-loop", "1", "-i", str(overlay_png)]
+    for png in letter_pngs:
+        cmd += ["-loop", "1", "-i", png]
     cmd += ["-filter_complex", vf]
     if mute:
         cmd += ["-an"]
@@ -105,6 +126,8 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
 
     raw.unlink(missing_ok=True)
     overlay_png.unlink(missing_ok=True)
+    for png in letter_pngs:
+        Path(png).unlink(missing_ok=True)
     return dest
 
 

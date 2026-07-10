@@ -72,6 +72,49 @@ def _draw_tracked(draw, x: int, y: int, text: str, font, fill, tracking: int) ->
 
 
 # ------------------------------------------------------------------
+# Título letra por letra (edits): un PNG por letra, en su posición
+# final; el grafo FFmpeg las enciende escalonadas con fades alfa.
+# ------------------------------------------------------------------
+
+def title_letter_overlays(titulo: str, accent: RGB, dest_dir) -> list[str]:
+    from pathlib import Path as _Path
+
+    lay = layout()
+    scale = 2
+    W, H = lay.canvas_w, lay.canvas_h
+    W2, H2 = W * scale, H * scale
+
+    f_titulo = _font("titulo", 120 * scale)
+    texto = titulo.upper()
+    track = 10 * scale
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    anchos = [probe.textbbox((0, 0), ch, font=f_titulo)[2] for ch in texto]
+    total_w = sum(anchos) + track * (len(texto) - 1)
+    x = (W2 - total_w) // 2
+    y = (H // 2 - 85) * scale  # centrado sobre la imagen del clip
+
+    rutas: list[str] = []
+    for i, ch in enumerate(texto):
+        if not ch.strip():  # los espacios solo avanzan el cursor
+            x += anchos[i] + track
+            continue
+
+        shadow = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+        ImageDraw.Draw(shadow).text((x, y), ch, font=f_titulo, fill=(0, 0, 0, 210))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
+
+        txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+        ImageDraw.Draw(txt).text((x, y), ch, font=f_titulo, fill=accent)
+
+        dest = str(_Path(dest_dir) / f"letra_{i:02d}.png")
+        Image.alpha_composite(shadow, txt).resize((W, H), Image.Resampling.LANCZOS).save(dest)
+        rutas.append(dest)
+        x += anchos[i] + track
+    return rutas
+
+
+# ------------------------------------------------------------------
 # Placa de título de escena (visible solo los primeros segundos)
 # ------------------------------------------------------------------
 

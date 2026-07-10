@@ -115,6 +115,10 @@ class ClipSpec(BaseModel):
     intro_inicio: Optional[str] = None
     intro_fin: Optional[str] = None
     look_override: Optional[str] = None
+    # Edits con música: este clip conserva su audio original (ralentizado y
+    # normalizado); la música entra al terminar. Hoy solo aplica al PRIMER
+    # clip del cuerpo.
+    audio_original: bool = False
 
     @property
     def duration(self) -> float:
@@ -153,6 +157,10 @@ class Manifest(BaseModel):
     end_card_seconds: float = Field(default=3.0, gt=0)
     # Semilla del barajado por bloques (trazabilidad: mismo seed = mismo orden).
     orden_seed: Optional[int] = None
+    # Título animado sobre la PRIMERA escena: aparece letra por letra
+    # (fade alfa escalonado, teñido K-Means) y se desvanece antes de que
+    # la escena termine. None = sin título.
+    title_letters: Optional[str] = None
     # Timestamp (dentro de la película de la intro) del frame para la
     # portada full-bleed. Sin él, se usa el punto medio de la intro.
     cover_ts: Optional[str] = None

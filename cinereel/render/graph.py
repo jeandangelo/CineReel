@@ -24,6 +24,18 @@ from .geometry import layout
 
 
 @dataclass
+class LetterTiming:
+    """Título letra por letra: cada letra (entradas [1..count] del grafo)
+    enciende escalonada y todas se desvanecen juntas antes del final."""
+    count: int
+    in_start: float   # cuándo aparece la primera letra
+    in_step: float    # separación entre letras
+    in_dur: float     # duración del fade de cada letra
+    out_start: float  # cuándo empieza a desvanecerse el título completo
+    out_dur: float
+
+
+@dataclass
 class LookSpec:
     """Decisión estética de un tema (o de un override por escena)."""
     contrast: float = 1.05
@@ -57,7 +69,7 @@ def _look_chain(look: LookSpec) -> list[str]:
 
 def clip_filter(duration: float, look: LookSpec, fade: float | None = None,
                 overlay_seconds: float | None = None, speed: float = 1.0,
-                overlay: bool = True) -> str:
+                overlay: bool = True, letters: LetterTiming | None = None) -> str:
     """Aspecto natural centrado sobre negro puro (intro y escenas).
     El look va antes del pad para que grano/eq no toquen las barras.
 
@@ -85,7 +97,21 @@ def clip_filter(duration: float, look: LookSpec, fade: float | None = None,
     slow = f"setpts={1 / speed:g}*PTS," if speed != 1.0 else ""
     head = f"[0:v]setpts=PTS-STARTPTS,{slow}fps=fps={lay.fps},{','.join(fg_chain)}[fg];"
 
-    if not overlay:
+    if letters is not None:
+        # Título letra por letra: entradas [1..count], fades alfa escalonados.
+        partes: list[str] = []
+        prev = "[fg]"
+        for i in range(letters.count):
+            st = letters.in_start + i * letters.in_step
+            partes.append(
+                f"[{i + 1}:v]format=rgba,"
+                f"fade=t=in:st={st:.3f}:d={letters.in_dur}:alpha=1,"
+                f"fade=t=out:st={letters.out_start:.3f}:d={letters.out_dur}:alpha=1[lt{i}];")
+            salida = f"[lo{i}]"
+            partes.append(f"{prev}[lt{i}]overlay=0:0{salida};")
+            prev = salida
+        title_part, out_label = "".join(partes), prev
+    elif not overlay:
         title_part, out_label = "", "[fg]"
     elif overlay_seconds is None:
         title_part, out_label = "[fg][1:v]overlay=0:0[with_text];", "[with_text]"

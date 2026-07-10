@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 from .. import config
-from ..models import MusicSpec
+from ..models import MusicSpec, parse_ts
 
 
 def _measure(input_path: str, target: dict) -> dict | None:
@@ -75,40 +75,80 @@ def slowed_chain(speed: float) -> str:
     )
 
 
-def music_track(music: MusicSpec, total_seconds: float, workdir: Path) -> Path:
-    """Pista maestra del reel: recorte desde start -> slowed -> loudnorm
-    2 pasadas (sobre el audio YA ralentizado) -> fades globales.
-    Devuelve un wav listo para el máster final."""
+def _preparar_segmento(cmd_in: list[str], af: str, dest: Path, que: str) -> Path:
     ffmpeg = config.load()["paths"]["ffmpeg"]
-
-    # Material fuente necesario: total * speed (+1s de colchón para el trim).
-    src_seconds = total_seconds * music.speed + 1.0
-    slowed = workdir / "musica_slowed.wav"
     proc = subprocess.run(
-        [ffmpeg, "-y", "-ss", music.start, "-t", f"{src_seconds:.3f}",
-         "-i", music.file, "-af", slowed_chain(music.speed), str(slowed)],
+        [ffmpeg, "-y", *cmd_in, "-vn", "-af", af, str(dest)],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
-    if proc.returncode != 0 or not slowed.exists():
+    if proc.returncode != 0 or not dest.exists():
         raise RuntimeError(
-            f"No se pudo preparar la música ({music.file}):\n"
+            f"Falló la preparación de {que}:\n"
             f"{proc.stderr.decode('utf-8', 'replace')[-800:]}")
+    return dest
 
-    fade_out_st = max(total_seconds - music.fade_out, 0)
-    master = workdir / "musica_master.wav"
-    chain = (
-        f"atrim=0:{total_seconds:.3f},"
-        f"{loudnorm_filter(str(slowed))},"
-        "aformat=channel_layouts=stereo,aresample=48000,"
-        f"afade=t=in:st=0:d={music.fade_in},"
-        f"afade=t=out:st={fade_out_st:.3f}:d={music.fade_out}"
-    )
+
+def music_track(music: MusicSpec, total_seconds: float, workdir: Path,
+                prefijo: tuple[str, str, str, float] | None = None) -> Path:
+    """Pista maestra del reel: recorte desde start -> slowed -> loudnorm
+    2 pasadas (sobre el audio YA ralentizado) -> fades globales.
+
+    prefijo=(archivo, inicio, fin, speed): la primera escena conserva su
+    audio original (ralentizado y normalizado, con el mismo fade-in del
+    reel); la música entra justo cuando termina. Devuelve un wav."""
+    dur_prefijo = 0.0
+    seg_prefijo: Path | None = None
+    if prefijo is not None:
+        archivo, ini, fin, speed = prefijo
+        fuente = parse_ts(fin) - parse_ts(ini)
+        dur_prefijo = fuente / speed
+
+        crudo = _preparar_segmento(
+            ["-ss", ini, "-t", f"{fuente:.3f}", "-i", archivo],
+            slowed_chain(speed), workdir / "prefijo_slowed.wav",
+            "el audio original de la primera escena")
+
+        seg_prefijo = _preparar_segmento(
+            ["-i", str(crudo)],
+            (f"atrim=0:{dur_prefijo:.3f},"
+             f"{loudnorm_filter(str(crudo))},"
+             "aformat=channel_layouts=stereo,aresample=48000,"
+             f"afade=t=in:st=0:d={min(music.fade_in, dur_prefijo / 2):.3f},"
+             f"afade=t=out:st={max(dur_prefijo - 0.8, 0):.3f}:d=0.8"),
+            workdir / "prefijo_master.wav",
+            "el audio original de la primera escena")
+
+    dur_musica = total_seconds - dur_prefijo
+    src_seconds = dur_musica * music.speed + 1.0  # +1s de colchón para el trim
+    slowed = _preparar_segmento(
+        ["-ss", music.start, "-t", f"{src_seconds:.3f}", "-i", music.file],
+        slowed_chain(music.speed), workdir / "musica_slowed.wav", "la música")
+
+    fade_out_st = max(dur_musica - music.fade_out, 0)
+    fade_in = music.fade_in if prefijo is None else min(music.fade_in, 1.5)
+    tramo_musica = _preparar_segmento(
+        ["-i", str(slowed)],
+        (f"atrim=0:{dur_musica:.3f},"
+         f"{loudnorm_filter(str(slowed))},"
+         "aformat=channel_layouts=stereo,aresample=48000,"
+         f"afade=t=in:st=0:d={fade_in},"
+         f"afade=t=out:st={fade_out_st:.3f}:d={music.fade_out}"),
+        workdir / "musica_master.wav", "la música")
+
+    if seg_prefijo is None:
+        return tramo_musica
+
+    # Audio original de la escena 1 + música, pegados sin solaparse.
+    ffmpeg = config.load()["paths"]["ffmpeg"]
+    master = workdir / "pista_reel.wav"
     proc = subprocess.run(
-        [ffmpeg, "-y", "-i", str(slowed), "-af", chain, str(master)],
+        [ffmpeg, "-y", "-i", str(seg_prefijo), "-i", str(tramo_musica),
+         "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+         "-map", "[a]", str(master)],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     if proc.returncode != 0 or not master.exists():
         raise RuntimeError(
-            f"Falló la masterización de la música:\n"
+            f"Falló el ensamblado de la pista del reel:\n"
             f"{proc.stderr.decode('utf-8', 'replace')[-800:]}")
     return master
