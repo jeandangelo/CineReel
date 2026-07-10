@@ -25,6 +25,15 @@ def parse_ts(ts: str) -> float:
     return t.hour * 3600 + t.minute * 60 + t.second + extra
 
 
+def format_ts(seconds: float) -> str:
+    """Segundos -> 'HH:MM:SS.mmm' (inverso de parse_ts)."""
+    ms = round((seconds % 1) * 1000)
+    s = int(seconds)
+    if ms == 1000:  # redondeo que desborda al segundo siguiente
+        ms, s = 0, s + 1
+    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}.{ms:03d}"
+
+
 # ---------------------------------------------------------------
 # Banco de escenas (lo que escribe MyCinema)
 # ---------------------------------------------------------------
@@ -112,11 +121,38 @@ class ClipSpec(BaseModel):
         return parse_ts(self.fin) - parse_ts(self.inicio)
 
 
+class MusicSpec(BaseModel):
+    """Pista musical externa del reel (manifiesto interno; NO toca SCHEMA.md).
+
+    mode="slowed" ralentiza velocidad Y pitch juntos (asetrate+aresample,
+    nunca atempo). El loudnorm de 2 pasadas se aplica DESPUÉS de ralentizar.
+    Con música presente, el audio diegético de las escenas se silencia salvo
+    keep_diegetic=true."""
+    file: str
+    start: str = "00:00:00"
+    speed: float = Field(default=1.0, gt=0, le=1.0)
+    mode: Literal["slowed"] = "slowed"
+    fade_in: float = Field(default=3.0, ge=0)
+    fade_out: float = Field(default=4.0, ge=0)
+    keep_diegetic: bool = False
+
+
 class Manifest(BaseModel):
     schema_version: int = 1
     titulo: str  # p. ej. "Mayo", "Monólogos Vol. 1"
     theme: str = "mensual"
     peliculas: list[ClipSpec]
+    # ---- Formato "edit" (tema trance y futuros) ----
+    # Montaje métrico: duración EN PANTALLA de cada escena, uniforme.
+    cut_seconds: Optional[float] = Field(default=None, gt=0)
+    # Velocidad del video (0.5 = mitad de velocidad; setpts, sin interpolar).
+    speed: float = Field(default=1.0, gt=0, le=1.0)
+    music: Optional[MusicSpec] = None
+    # Placa mínima tipo créditos al final ("SOMBRE — P. Grandrieux, 1998").
+    end_card_text: Optional[str] = None
+    end_card_seconds: float = Field(default=3.0, gt=0)
+    # Semilla del barajado por bloques (trazabilidad: mismo seed = mismo orden).
+    orden_seed: Optional[int] = None
     # Timestamp (dentro de la película de la intro) del frame para la
     # portada full-bleed. Sin él, se usa el punto medio de la intro.
     cover_ts: Optional[str] = None

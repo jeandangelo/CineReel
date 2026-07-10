@@ -19,6 +19,10 @@ class Theme:
     hashtags: list[str] = field(default_factory=lambda: [
         "#cine", "#peliculas", "#film", "#cinephile", "#movierecommendations",
     ])
+    # Formato: los temas "edit" (trance) no llevan intro narrativa ni placa
+    # de título sobre las escenas, y respetan el orden del manifiesto.
+    has_intro: bool = True
+    title_card: bool = True
 
 
 _REGISTRY: dict[str, Theme] = {}
@@ -31,7 +35,7 @@ def register(theme: Theme) -> Theme:
 
 def get(name: str) -> Theme:
     # Importa los temas para poblar el registro.
-    from . import halloween, mensual, monologos, violentas  # noqa: F401
+    from . import halloween, mensual, monologos, trance, violentas  # noqa: F401
     if name not in _REGISTRY:
         raise KeyError(f"Tema desconocido: {name}. Disponibles: {sorted(_REGISTRY)}")
     return _REGISTRY[name]

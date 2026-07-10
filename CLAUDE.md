@@ -12,12 +12,16 @@ Documentos clave (leerlos antes de cambios grandes):
   de esquema sube `schema_version` y se refleja en ambos repos.**
 
 ## Estado actual
-- **Fase 1 completada**: paquete instalable, CLI (`cinereel`), geometría
-  feed-safe, 4 temas, loudnorm 2 pasadas, export CRF, Formato Ambiente,
-  tests pasando. Probado end-to-end con videos sintéticos.
-- **Pendiente inmediato**: validar `cinereel build --manifest builds/mayo_legacy.json`
-  con las películas reales del usuario (rutas `X:\Peliculas\...`).
-- **Fase 2 en curso**: banco de escenas real alimentado por MyCinema.
+- **Fase 1 validada** con películas reales: reel mensual de Mayo aprobado
+  (composición única sobre negro, placa K-Means, portada 3:4 con rostro).
+- **Fase 2 operativa**: banco de escenas real alimentado por MyCinema
+  (marcador [I]/[O], tags v2 agrupados). Banco LOCAL en `C:\CineReel`.
+- **Formato edit (tema `trance`)**: montaje métrico + música slowed +
+  fundidos globales, nacido con el edit de Sombre. Los temas declaran
+  `has_intro`/`title_card`; los edits respetan el orden del manifiesto
+  (bloques barajados por `selector.by_notes_blocks`, seed reproducible).
+- **Pendiente**: Fase 2.5 (etiquetado híbrido TMDB/Wikidata), montar X:
+  como tarea programada, client_id propio de rclone.
 
 ## Arquitectura (regla de oro: una sola autoridad por decisión)
 - `cinereel/render/geometry.py` — ÚNICA fuente del layout (lienzo 1080x1920,
@@ -53,6 +57,7 @@ uv run cinereel doctor                                  # diagnóstico
 uv run cinereel build --manifest builds/mayo_legacy.json
 uv run cinereel build --period 2026-07 --title "Julio"
 uv run cinereel build --tag monologos --title "Vol. 1" --theme monologos
+uv run cinereel build --manifest builds/sombre_trance.json   # edit trance
 uv run cinereel scene ls
 uv run pytest                                           # correr SIEMPRE antes de commit
 ```

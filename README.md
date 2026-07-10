@@ -40,6 +40,13 @@ uv run cinereel build --manifest builds/mayo_legacy.json
 uv run cinereel build --period 2026-07 --title "Julio"        # mensual
 uv run cinereel build --tag monologos --title "Monólogos Vol. 1" --theme monologos
 
+# Edit trance (montaje métrico + música slowed; nacido con Sombre):
+# las escenas se marcan en MyCinema con notas de grupo (jeansolo3,
+# clairesola...), selector.by_notes_blocks baraja los bloques (solos →
+# juntos, seed reproducible) y el manifiesto lleva bloque "music"
+# (slowed 50%, loudnorm post-ralentizado) y cut_seconds uniforme.
+uv run cinereel build --manifest builds/sombre_trance.json
+
 # Inspeccionar el banco
 uv run cinereel scene ls
 uv run cinereel scene ls --tag violenta

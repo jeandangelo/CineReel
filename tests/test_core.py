@@ -84,6 +84,73 @@ def test_title_card_fades_out_only_for_scenes():
     assert "alpha=1" not in vf_intro
 
 
+def test_trance_filter_speed_sin_placa_y_corte_seco():
+    lay = layout()
+    vf = clip_filter(duration=4.0, look=LookSpec.none(), fade=0, speed=0.5, overlay=False)
+    # Ralentizado con setpts (sin interpolación) y salida a los fps del lienzo.
+    assert "setpts=2*PTS" in vf and f"fps=fps={lay.fps}" in vf
+    # Sin placa: no se referencia la entrada [1:v]; sin fades por clip.
+    assert "[1:v]" not in vf and "fade=" not in vf
+    # El flujo normal no cambia: overlay y fades presentes.
+    vf_normal = clip_filter(duration=12.0, look=LookSpec.none())
+    assert "[1:v]" in vf_normal and "fade=t=in" in vf_normal and "setpts=2*PTS" not in vf_normal
+
+
+def test_slowed_chain_usa_asetrate_nunca_atempo():
+    from cinereel.render.audio import slowed_chain
+    chain = slowed_chain(0.5)
+    assert "asetrate=24000" in chain and "atempo" not in chain
+
+
+def test_music_spec_valida_speed():
+    import pytest
+    from cinereel.models import MusicSpec
+    with pytest.raises(Exception):
+        MusicSpec(file="x.mp3", speed=1.5)  # >1 no es slowed
+    assert MusicSpec(file="x.mp3", speed=0.5).mode == "slowed"
+
+
+def test_format_ts_es_inverso_de_parse_ts():
+    from cinereel.models import format_ts
+    for ts in ("00:09:13.655", "01:37:29.959", "00:00:02.000"):
+        assert format_ts(parse_ts(ts)) == ts
+
+
+def test_by_notes_blocks_ordena_y_materializa(monkeypatch):
+    from cinereel import selector
+    from cinereel.models import MovieScenes
+
+    movie = MovieScenes(
+        tmdb_id=1, title="Sombre", director="Grandrieux", year=1998,
+        file="X:/Peliculas/Sombre.mp4", rating=0,
+        scenes=[
+            {"id": "1-01", "in": "00:01:00.000", "out": "00:01:10.000", "note": "asolo1"},
+            {"id": "1-02", "in": "00:02:00.000", "out": "00:02:10.000", "note": "bsola2"},
+            {"id": "1-03", "in": "00:03:00.000", "out": "00:03:10.000", "note": "pareja1"},
+            {"id": "1-04", "in": "00:04:00.000", "out": "00:04:10.000", "note": "asolo7"},
+            {"id": "1-05", "in": "00:05:00.000", "out": "00:05:10.000", "note": None},
+        ])
+    monkeypatch.setattr(selector, "load_all", lambda: [movie])
+
+    m = selector.by_notes_blocks("sombre", titulo="SOMBRE", cut_seconds=4.0,
+                                 speed=0.5, seed=7)
+    # Solo entran las escenas con nota de grupo; soledades antes que compañía.
+    assert len(m.peliculas) == 4
+    assert m.peliculas[-1].inicio == "00:03:00.000"  # 'pareja1' cierra
+    # Montaje métrico materializado: fin = in + cut*speed (2s de fuente).
+    for c in m.peliculas:
+        assert abs(c.duration - 2.0) < 1e-6
+    # Reproducible: mismo seed, mismo orden.
+    m2 = selector.by_notes_blocks("sombre", titulo="SOMBRE", cut_seconds=4.0,
+                                  speed=0.5, seed=7)
+    assert [c.inicio for c in m2.peliculas] == [c.inicio for c in m.peliculas]
+
+    # Material insuficiente -> error claro con la escena señalada.
+    import pytest
+    with pytest.raises(ValueError, match="1-01"):
+        selector.by_notes_blocks("sombre", titulo="X", cut_seconds=30.0, speed=0.5)
+
+
 def test_cover_crop_box_respeta_bordes():
     from cinereel.publish.exporter import _caja_recorte
     # Frame scope 2048x858: la ventana 3:4 mide 643px de ancho.

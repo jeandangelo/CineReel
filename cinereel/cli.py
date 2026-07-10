@@ -35,7 +35,8 @@ from rich.table import Table
 from . import catalog, config, narrative, selector
 from .models import Manifest
 from .publish.exporter import export
-from .render.encode import concat, render_clip
+from .render import audio as audio_mod
+from .render.encode import concat, master_music, render_clip, render_end_card
 from .render.geometry import layout
 from .themes import get as get_theme
 
@@ -126,32 +127,68 @@ def build(
         console.print(f"📄 Manifiesto guardado: {build_path}")
 
     th = get_theme(m.theme)
-    intro_clip = narrative.pick_intro(m)
-    body = narrative.body_order(m)
-
     console.rule(f"🎬 REEL: {m.titulo} · tema: {th.name}")
-    console.print(f"👑 Intro: {intro_clip.titulo}")
-    # Regla editorial: la intro nunca reutiliza la escena del cuerpo.
-    if narrative.intro_window(intro_clip) == (intro_clip.inicio, intro_clip.fin):
-        console.print("[yellow]⚠️  La intro reutiliza la escena del cuerpo; "
-                      "define intro_inicio/intro_fin distintos en el manifiesto.[/yellow]")
+
+    if th.has_intro:
+        intro_clip = narrative.pick_intro(m)
+        body = narrative.body_order(m)
+        console.print(f"👑 Intro: {intro_clip.titulo}")
+        # Regla editorial: la intro nunca reutiliza la escena del cuerpo.
+        if narrative.intro_window(intro_clip) == (intro_clip.inicio, intro_clip.fin):
+            console.print("[yellow]⚠️  La intro reutiliza la escena del cuerpo; "
+                          "define intro_inicio/intro_fin distintos en el manifiesto.[/yellow]")
+    else:
+        # Formato edit (trance): sin intro narrativa; el orden del manifiesto manda.
+        intro_clip = None
+        body = list(m.peliculas)
+        detalles = [f"{len(body)} cortes"]
+        if m.cut_seconds:
+            detalles.append(f"{m.cut_seconds}s en pantalla c/u")
+        if m.speed != 1.0:
+            detalles.append(f"velocidad {m.speed}")
+        if m.orden_seed is not None:
+            detalles.append(f"seed {m.orden_seed}")
+        console.print("🎞  " + " · ".join(detalles))
+
+    # Con música externa: escenas mudas (salvo keep_diegetic) y corte seco;
+    # los fundidos son globales, en el máster.
+    mute = bool(m.music and not m.music.keep_diegetic)
+    fade_clip = 0.0 if m.music else None
 
     with tempfile.TemporaryDirectory(prefix="cinereel_") as tmp:
         workdir = Path(tmp)
         rendered: list[Path] = []
 
-        with console.status("Renderizando intro..."):
-            rendered.append(render_clip(intro_clip, th.look, workdir, as_intro=True,
-                                        intro_lines=(th.intro_line1, m.titulo)))
-        console.print("✅ Intro lista")
+        if intro_clip is not None:
+            with console.status("Renderizando intro..."):
+                rendered.append(render_clip(intro_clip, th.look, workdir, as_intro=True,
+                                            intro_lines=(th.intro_line1, m.titulo)))
+            console.print("✅ Intro lista")
 
-        for clip in body:
-            with console.status(f"Renderizando {clip.titulo}..."):
-                rendered.append(render_clip(clip, th.look, workdir))
-            console.print(f"✅ {clip.titulo}")
+        for i, clip in enumerate(body):
+            with console.status(f"Renderizando {clip.titulo} ({i + 1}/{len(body)})..."):
+                rendered.append(render_clip(clip, th.look, workdir,
+                                            show_title=th.title_card, speed=m.speed,
+                                            fade=fade_clip, mute=mute, idx=i + 1))
+            console.print(f"✅ [{i + 1:02d}/{len(body)}] {clip.titulo} · {clip.inicio}")
+
+        if m.end_card_text:
+            rendered.append(render_end_card(m.end_card_text, m.end_card_seconds, workdir))
+            console.print(f"✅ Placa final: {m.end_card_text}")
 
         with console.status("Concatenando secuencia maestra..."):
-            reel = concat(rendered, workdir / "reel.mp4")
+            if m.music:
+                total = sum(c.duration for c in body) / m.speed
+                if m.end_card_text:
+                    total += m.end_card_seconds
+                reel_v = concat(rendered, workdir / "reel_video.mp4", with_audio=not mute)
+                with console.status("Preparando música (slowed + loudnorm)..."):
+                    pista = audio_mod.music_track(m.music, total, workdir)
+                reel = master_music(reel_v, pista, total, m.music.fade_in,
+                                    m.music.fade_out, workdir / "reel.mp4",
+                                    diegetic=not mute)
+            else:
+                reel = concat(rendered, workdir / "reel.mp4")
 
         out_dir = export(m, reel, slug)
 

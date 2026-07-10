@@ -56,13 +56,21 @@ def _look_chain(look: LookSpec) -> list[str]:
 
 
 def clip_filter(duration: float, look: LookSpec, fade: float | None = None,
-                overlay_seconds: float | None = None) -> str:
+                overlay_seconds: float | None = None, speed: float = 1.0,
+                overlay: bool = True) -> str:
     """Aspecto natural centrado sobre negro puro (intro y escenas).
     El look va antes del pad para que grano/eq no toquen las barras.
 
-    overlay_seconds=None deja el overlay [1:v] visible todo el clip (intro);
-    con un valor, la placa de título se desvanece (fade alfa) tras esos
-    segundos y la escena queda limpia."""
+    duration es la duración EN PANTALLA. speed<1 ralentiza con setpts
+    (sin interpolar frames: el arrastre es parte de la estética); la
+    salida queda siempre a los fps del lienzo.
+
+    overlay=False omite por completo la entrada [1:v] (temas sin placas).
+    overlay_seconds=None deja el overlay visible todo el clip (intro);
+    con un valor, la placa se desvanece (fade alfa) tras esos segundos.
+
+    fade=0 desactiva los fundidos por clip (corte seco de los edits
+    métricos; los fundidos globales se aplican en el máster)."""
     lay = layout()
     cfg = config.load()
     fade = cfg["render"]["fade_seconds"] if fade is None else fade
@@ -74,16 +82,20 @@ def clip_filter(duration: float, look: LookSpec, fade: float | None = None,
         *_look_chain(look),
         f"pad={lay.canvas_w}:{lay.canvas_h}:(ow-iw)/2:(oh-ih)/2:color=black",
     ]
-    if overlay_seconds is None:
-        title_part = f"[fg][1:v]overlay=0:0[with_text];"
+    slow = f"setpts={1 / speed:g}*PTS," if speed != 1.0 else ""
+    head = f"[0:v]setpts=PTS-STARTPTS,{slow}fps=fps={lay.fps},{','.join(fg_chain)}[fg];"
+
+    if not overlay:
+        title_part, out_label = "", "[fg]"
+    elif overlay_seconds is None:
+        title_part, out_label = "[fg][1:v]overlay=0:0[with_text];", "[with_text]"
     else:
         title_part = (
             f"[1:v]format=rgba,fade=t=out:st={overlay_seconds}:d=0.8:alpha=1[title];"
             f"[fg][title]overlay=0:0[with_text];"
         )
-    return (
-        f"[0:v]setpts=PTS-STARTPTS,fps=fps={lay.fps},{','.join(fg_chain)}[fg];"
-        + title_part +
-        f"[with_text]fade=t=in:st=0:d={fade},fade=t=out:st={fade_out}:d={fade},"
-        f"setsar=1,format=yuv420p"
-    )
+        out_label = "[with_text]"
+
+    fades = (f"fade=t=in:st=0:d={fade},fade=t=out:st={fade_out}:d={fade},"
+             if fade > 0 else "")
+    return head + title_part + f"{out_label}{fades}setsar=1,format=yuv420p"
