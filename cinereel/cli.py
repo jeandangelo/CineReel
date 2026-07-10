@@ -33,7 +33,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import catalog, config, narrative, selector
-from .models import Manifest
+from .models import Manifest, MusicSpec
 from .publish.exporter import export
 from .render import audio as audio_mod
 from .render.encode import concat, master_music, render_clip, render_end_card
@@ -195,6 +195,55 @@ def build(
     console.rule("🏆 ENTREGA")
     for f in sorted(out_dir.iterdir()):
         console.print(f"   {f}")
+
+
+# ------------------------------------------------------------------
+@app.command()
+def edit(
+    pelicula: str = typer.Argument(..., help="Película del banco (búsqueda por título)."),
+    titulo: Optional[str] = typer.Option(None, help="Título del reel (default: la película en MAYÚSCULAS)."),
+    cut: float = typer.Option(4.0, help="Segundos EN PANTALLA de cada corte (montaje métrico)."),
+    speed: float = typer.Option(0.5, help="Velocidad del video (0.5 = mitad)."),
+    seed: Optional[int] = typer.Option(None, help="Semilla del barajado; sin ella se sortea y se registra."),
+    theme: str = typer.Option("trance", help="Tema estético del edit."),
+    music: Optional[Path] = typer.Option(None, help="Pista musical (mp3/wav). Sin ella se conserva la del manifiesto anterior."),
+    music_start: str = typer.Option("00:00:00", help="Desde dónde arranca la pista."),
+):
+    """Genera/regenera el manifiesto de un edit por bloques (solos → juntos).
+
+    El orden se baraja con la semilla (mismo seed = mismo orden) y cada
+    escena queda con fin = inicio + cut*speed. Después puedes afinar
+    escenas puntuales editando el JSON a mano: el render obedece el array."""
+    import random as _random
+
+    seed_usado = seed if seed is not None else _random.randrange(1_000_000)
+    try:
+        m = selector.by_notes_blocks(pelicula, titulo=titulo or pelicula.upper(),
+                                     cut_seconds=cut, speed=speed, seed=seed_usado,
+                                     theme=theme)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
+    dest = config.project_root() / "builds" / f"{pelicula.lower().replace(' ', '_')}_{theme}.json"
+    # La música sobrevive a las regeneraciones: si no se pasa --music,
+    # se conserva el bloque del manifiesto anterior.
+    if music is not None:
+        m.music = MusicSpec(file=str(music).replace("\\", "/"), start=music_start,
+                            speed=speed)
+    elif dest.exists():
+        previo = json.loads(dest.read_text(encoding="utf-8"))
+        if previo.get("music"):
+            m.music = MusicSpec(**previo["music"])
+
+    dest.parent.mkdir(exist_ok=True)
+    dest.write_text(m.model_dump_json(indent=2), encoding="utf-8")
+
+    total = sum(c.duration for c in m.peliculas) / m.speed
+    console.print(f"📄 {dest}")
+    console.print(f"🎲 {len(m.peliculas)} cortes de {cut}s · total {total:.1f}s "
+                  f"· seed {seed_usado} · música: {'✅' if m.music else '— (usa --music)'}")
+    console.print(f"   Siguiente paso: uv run cinereel build --manifest {dest.relative_to(config.project_root())}")
 
 
 # ------------------------------------------------------------------
