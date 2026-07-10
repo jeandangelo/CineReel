@@ -95,26 +95,36 @@ def music_track(music: MusicSpec, total_seconds: float, workdir: Path,
 
     prefijo=(archivo, inicio, fin, speed): la primera escena conserva su
     audio original (ralentizado y normalizado, con el mismo fade-in del
-    reel); la música entra justo cuando termina. Devuelve un wav."""
+    reel). Su audio se prolonga music.crossfade segundos dentro de la
+    escena siguiente — sostiene un tramo y se desvanece — mientras la
+    música entra solapada. Devuelve un wav."""
     dur_prefijo = 0.0
     seg_prefijo: Path | None = None
     if prefijo is not None:
         archivo, ini, fin, speed = prefijo
-        fuente = parse_ts(fin) - parse_ts(ini)
-        dur_prefijo = fuente / speed
+        dur_prefijo = (parse_ts(fin) - parse_ts(ini)) / speed
+
+        # Cola del crossfade: ~40% sostenida a nivel pleno, ~60% de fade.
+        cola = music.crossfade
+        sostener, desvanecer = cola * 0.4, cola * 0.6
+        dur_con_cola = dur_prefijo + cola
+        fuente = dur_con_cola * speed  # el material extra sale de la película
 
         crudo = _preparar_segmento(
             ["-ss", ini, "-t", f"{fuente:.3f}", "-i", archivo],
             slowed_chain(speed), workdir / "prefijo_slowed.wav",
             "el audio original de la primera escena")
 
+        fade_out_pre = (f"afade=t=out:st={dur_prefijo + sostener:.3f}:d={max(desvanecer, 0.1):.3f}"
+                        if cola > 0 else
+                        f"afade=t=out:st={max(dur_prefijo - 0.8, 0):.3f}:d=0.8")
         seg_prefijo = _preparar_segmento(
             ["-i", str(crudo)],
-            (f"atrim=0:{dur_prefijo:.3f},"
+            (f"atrim=0:{dur_con_cola:.3f},"
              f"{loudnorm_filter(str(crudo))},"
              "aformat=channel_layouts=stereo,aresample=48000,"
              f"afade=t=in:st=0:d={min(music.fade_in, dur_prefijo / 2):.3f},"
-             f"afade=t=out:st={max(dur_prefijo - 0.8, 0):.3f}:d=0.8"),
+             f"{fade_out_pre}"),
             workdir / "prefijo_master.wav",
             "el audio original de la primera escena")
 
@@ -138,12 +148,17 @@ def music_track(music: MusicSpec, total_seconds: float, workdir: Path,
     if seg_prefijo is None:
         return tramo_musica
 
-    # Audio original de la escena 1 + música, pegados sin solaparse.
+    # Mezcla con solape: la música entra (con su fade-in) exactamente donde
+    # termina la escena 1, mientras la cola del audio original aún suena.
     ffmpeg = config.load()["paths"]["ffmpeg"]
+    delay_ms = int(dur_prefijo * 1000)
     master = workdir / "pista_reel.wav"
     proc = subprocess.run(
         [ffmpeg, "-y", "-i", str(seg_prefijo), "-i", str(tramo_musica),
-         "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[a]",
+         "-filter_complex",
+         (f"[1:a]adelay={delay_ms}|{delay_ms}[mus];"
+          f"[0:a][mus]amix=inputs=2:duration=longest:normalize=0,"
+          f"atrim=0:{total_seconds:.3f}[a]"),
          "-map", "[a]", str(master)],
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )

@@ -139,6 +139,10 @@ class MusicSpec(BaseModel):
     fade_in: float = Field(default=3.0, ge=0)
     fade_out: float = Field(default=4.0, ge=0)
     keep_diegetic: bool = False
+    # Con audio_original en la primera escena: segundos que su audio se
+    # prolonga dentro de la escena siguiente (mantiene un tramo y luego se
+    # desvanece), solapándose con la entrada de la música. 0 = corte seco.
+    crossfade: float = Field(default=2.5, ge=0)
 
 
 class Manifest(BaseModel):

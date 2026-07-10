@@ -196,7 +196,8 @@
     "mode": "slowed",
     "fade_in": 3.0,
     "fade_out": 4.0,
-    "keep_diegetic": false
+    "keep_diegetic": false,
+    "crossfade": 2.5
   },
   "end_card_text": null,
   "end_card_seconds": 3.0,
