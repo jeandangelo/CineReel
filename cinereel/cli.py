@@ -256,6 +256,40 @@ def edit(
 
 
 # ------------------------------------------------------------------
+@app.command()
+def cover(
+    manifest: Path = typer.Argument(..., help="Manifiesto del reel."),
+    ts: Optional[str] = typer.Option(None, help="Timestamp del frame EN LA PELÍCULA (HH:MM:SS.mmm)."),
+    align: Optional[float] = typer.Option(None, min=0.0, max=1.0,
+                                          help="Encuadre horizontal: 0.0 izq · 0.5 centro · 1.0 der. Sin él: rostro detectado."),
+    guardar: bool = typer.Option(False, "--guardar", help="Persistir ts/align en el manifiesto."),
+):
+    """Regenera SOLO la portada (segundos, sin re-renderizar el reel).
+    Ideal para iterar el frame y el encuadre hasta dar con el cover."""
+    from .publish.exporter import _fullbleed_cover
+
+    data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    m = Manifest.from_legacy(data) if "mes" in data else Manifest.model_validate(data)
+    if ts:
+        m.cover_ts = ts
+    if align is not None:
+        m.cover_align = align
+
+    slug = f"{m.titulo.replace(' ', '_')}_{m.theme}"
+    out_dir = config.resolve(config.load()["paths"]["output_dir"]) / slug
+    out_dir.mkdir(parents=True, exist_ok=True)
+    destino = _fullbleed_cover(m, out_dir)
+    console.print(f"🖼  {destino}")
+
+    if guardar and (ts or align is not None):
+        data["cover_ts"] = m.cover_ts
+        data["cover_align"] = m.cover_align
+        Path(manifest).write_text(json.dumps(data, indent=2, ensure_ascii=False),
+                                  encoding="utf-8")
+        console.print(f"📄 cover_ts/cover_align guardados en {manifest}")
+
+
+# ------------------------------------------------------------------
 @scene_app.command("ls")
 def scene_ls(tag: Optional[str] = typer.Option(None)):
     """Lista las escenas del banco (opcionalmente filtradas por tag)."""
