@@ -289,6 +289,53 @@ def cover(
         console.print(f"📄 cover_ts/cover_align guardados en {manifest}")
 
 
+@app.command()
+def paleta(
+    video: Path = typer.Argument(..., help="Ruta a la película (archivo de video)."),
+    titulo: str = typer.Option("Pelicula", help="Título para las tarjetas y el JSON."),
+    saltar_inicio: float = typer.Option(0.0, help="% inicial a excluir (logos de estudio)."),
+    saltar_fin: float = typer.Option(0.0, help="% final a excluir (créditos)."),
+    salida: Optional[Path] = typer.Option(None, help="Carpeta de salida (default: output/color/<titulo>)."),
+):
+    """Análisis cromático de película completa (formato color).
+
+    Genera barcode.png, paleta_global.png, paleta_actos.png y analisis.json,
+    con recorte automático de letterbox/pillarbox."""
+    from rich.progress import Progress
+
+    from .paleta import analisis as pal
+    from .paleta import tarjetas
+
+    destino = salida or (
+        config.resolve(config.load()["paths"]["output_dir"]) / "color" / titulo.replace(" ", "_")
+    )
+    destino.mkdir(parents=True, exist_ok=True)
+
+    try:
+        with Progress(console=console) as progreso:
+            m = pal.muestrear_frames(video, saltar_inicio, saltar_fin, progreso)
+    except (FileNotFoundError, RuntimeError, ValueError) as e:
+        console.print(f"[red]✖ {e}[/red]")
+        raise typer.Exit(1)
+
+    if m.recorte["aplicado"]:
+        r = m.recorte
+        console.print(
+            f"✂  Barras negras recortadas (escala {pal.ESCALA_FRAME}px): "
+            f"filas {r['y0']}–{r['y1']} · columnas {r['x0']}–{r['x1']}"
+        )
+    datos = pal.analizar(m, titulo)
+    tarjetas.generar_barcode(datos["_promedios"], destino / "barcode.png")
+    colores, pesos = datos["_paleta_global"]
+    tarjetas.tarjeta_paleta(colores, pesos, titulo, destino / "paleta_global.png")
+    tarjetas.tarjeta_actos(datos["_paletas_actos"], titulo, destino / "paleta_actos.png")
+    pal.guardar_json(datos, destino / "analisis.json")
+
+    console.print(f"🎨 {destino}")
+    for c in datos["paleta_global"]:
+        console.print(f"   {c['hex']}  peso {c['peso']:.0%}  {c['temperatura']}/{c['energia']}")
+
+
 # ------------------------------------------------------------------
 @scene_app.command("ls")
 def scene_ls(tag: Optional[str] = typer.Option(None)):
