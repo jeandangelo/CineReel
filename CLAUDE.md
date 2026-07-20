@@ -58,6 +58,7 @@ uv run cinereel build --manifest builds/mayo_legacy.json
 uv run cinereel build --period 2026-07 --title "Julio"
 uv run cinereel build --tag monologos --title "Vol. 1" --theme monologos
 uv run cinereel build --manifest builds/sombre_trance.json   # edit trance
+uv run cinereel paleta "X:\Peliculas\Oldboy.mkv" --titulo "Oldboy" --saltar-fin 5   # formato color
 uv run cinereel scene ls
 uv run pytest                                           # correr SIEMPRE antes de commit
 ```
