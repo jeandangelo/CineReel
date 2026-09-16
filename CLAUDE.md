@@ -20,8 +20,18 @@ Documentos clave (leerlos antes de cambios grandes):
   fundidos globales, nacido con el edit de Sombre. Los temas declaran
   `has_intro`/`title_card`; los edits respetan el orden del manifiesto
   (bloques barajados por `selector.by_notes_blocks`, seed reproducible).
-- **Pendiente**: Fase 2.5 (etiquetado híbrido TMDB/Wikidata), montar X:
-  como tarea programada, client_id propio de rclone.
+- **Contrato v2 (sep-2026, REQUERIMIENTOS_v2 Bloques A+B)**: `watched_at` →
+  `watchings` (lista; elegibilidad por mes incluye revisionados), `source`
+  por escena, `published.json` (no-repetir por ESCENA), metadatos de película
+  (`genres`/`keywords`/`original_language`), manifiesto en el contrato
+  (`criterio`/`portada`/`orden`) y **vocabulario de tags CERRADO**. Criterio de
+  selección y tema visual desacoplados. Lectura v1 retrocompatible.
+- **Criterios derivados** (`selector.candidates`): mes/inicial/decada/director/
+  genero/keyword/idioma/tag — fuente principal de formatos, sin etiquetar.
+- **Pendiente**: MyCinema Bloque C (C1 biblioteca=archivo, C2 exportador v2,
+  C3 captura sin interrupción I/O, C4 etiquetador por lotes, C6 asistente
+  "Crear reel"), Bloque D (server), Bloque E (detectores). Montar X: como tarea
+  programada, client_id propio de rclone.
 
 ## Arquitectura (regla de oro: una sola autoridad por decisión)
 - `cinereel/render/geometry.py` — ÚNICA fuente del layout (lienzo 1080x1920,
@@ -54,6 +64,8 @@ Documentos clave (leerlos antes de cambios grandes):
 ## Comandos
 ```powershell
 uv run cinereel doctor                                  # diagnóstico
+uv run cinereel candidates mes:2026-08                  # candidatas (marca ya publicadas)
+uv run cinereel published add --manifest builds/x.json  # registra publicadas (tras subir a IG)
 uv run cinereel build --manifest builds/mayo_legacy.json
 uv run cinereel build --period 2026-07 --title "Julio"
 uv run cinereel build --tag monologos --title "Vol. 1" --theme monologos
