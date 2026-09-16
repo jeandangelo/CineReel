@@ -51,23 +51,46 @@ def _alinear_al_sujeto(frame_path: Path) -> float | None:
     return float(x + w / 2) / ancho
 
 
+def _portada_source(manifest: Manifest) -> tuple[str, float] | None:
+    """B9: si el manifiesto trae `portada` (tmdb_id + timestamp), resuelve el
+    archivo de esa película desde el banco y devuelve (ruta, segundos). Es la
+    decisión editorial del frame del grid; sin ella se cae al comportamiento
+    histórico (frame de la intro)."""
+    p = manifest.portada
+    if not p or not p.timestamp:
+        return None
+    if p.tmdb_id is not None:
+        from ..catalog import load_all
+        for mv in load_all(validar_tags=False):
+            if mv.tmdb_id == p.tmdb_id:
+                return mv.file, parse_ts(p.timestamp)
+    return None
+
+
 def _fullbleed_cover(manifest: Manifest, out_dir: Path) -> Path:
-    """Portada estilo cinephile: frame de la intro recortado en 3:4 centrado
-    en el sujeto (cover_align manual > rostro detectado > centro), colocado
-    en el área del grid sobre lienzo negro 1080x1920. El grid del perfil
-    (recorte 3:4 central) lo muestra a sangre completa; el 3:4 estira 33%
-    menos que un 9:16 directo, así que llega mucho más nítido. Sin overlay."""
-    intro = pick_intro(manifest)
-    if manifest.cover_ts:
-        mid = parse_ts(manifest.cover_ts)
+    """Portada estilo cinephile: frame recortado en 3:4 centrado en el sujeto
+    (cover_align manual > rostro detectado > centro), colocado en el área del
+    grid sobre lienzo negro 1080x1920. El grid del perfil (recorte 3:4 central)
+    lo muestra a sangre completa; el 3:4 estira 33% menos que un 9:16 directo,
+    así que llega mucho más nítido. Sin overlay.
+
+    Prioridad del frame (B9): manifest.portada > cover_ts > punto medio intro."""
+    portada = _portada_source(manifest)
+    if portada:
+        origen, mid = portada
     else:
-        a, b = intro_window(intro)
-        mid = (parse_ts(a) + parse_ts(b)) / 2
+        intro = pick_intro(manifest)
+        origen = intro.archivo_origen
+        if manifest.cover_ts:
+            mid = parse_ts(manifest.cover_ts)
+        else:
+            a, b = intro_window(intro)
+            mid = (parse_ts(a) + parse_ts(b)) / 2
 
     frame = out_dir / "_cover_frame.png"
     subprocess.run(
         [config.load()["paths"]["ffmpeg"], "-y", "-ss", f"{mid:.3f}",
-         "-i", intro.archivo_origen.replace("\\", "/"),
+         "-i", origen.replace("\\", "/"),
          "-frames:v", "1", str(frame)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -102,4 +125,12 @@ def export(manifest: Manifest, reel_path: Path, slug: str) -> Path:
     _fullbleed_cover(manifest, out_dir)
 
     (out_dir / "caption.txt").write_text(build_caption(manifest), encoding="utf-8")
+
+    # B10: copia permanente del reel. output/ es regenerable y se limpia; el
+    # portafolio no puede depender de eso ni desaparecer si Instagram baja la
+    # publicación por Content ID. Ruta configurable (nunca hardcodeada).
+    portafolio = config.resolve(config.load()["paths"].get("portafolio", "portafolio"))
+    portafolio.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(final, portafolio / f"Reel_{slug}.mp4")
+
     return out_dir

@@ -13,6 +13,10 @@ scene_bank = "C:/CineReel/scene_bank"
 ffmpeg = "ffmpeg"
 ffprobe = "ffprobe"
 output_dir = "output"
+# Copia PERMANENTE de cada reel entregado (B10). A diferencia de output/,
+# que es regenerable y se limpia, esto es el respaldo del portafolio: no
+# depende de Instagram ni desaparece si bajan una publicación por Content ID.
+portafolio = "portafolio"
 
 [canvas]
 # Lienzo del reel (formato vertical de Instagram)
