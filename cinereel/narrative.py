@@ -24,5 +24,14 @@ def intro_window(clip: ClipSpec) -> tuple[str, str]:
 
 
 def body_order(manifest: Manifest) -> list[ClipSpec]:
-    """Curva de clímax: de menor a mayor rating."""
+    """Orden del cuerpo del reel (B8):
+    - Si el manifiesto trae `orden` (lista de scene_id), ese orden manda; los
+      clips no listados van después, conservando su orden relativo.
+    - Si no, la regla del tema: curva de clímax de menor a mayor rating."""
+    if manifest.orden:
+        pos = {sid: i for i, sid in enumerate(manifest.orden)}
+        return sorted(
+            manifest.peliculas,
+            key=lambda c: (pos.get(c.scene_id, len(pos)),),
+        )
     return sorted(manifest.peliculas, key=lambda c: float(c.rating))
