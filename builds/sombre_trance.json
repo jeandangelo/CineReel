@@ -37,7 +37,7 @@
       "rating": 3.5,
       "archivo_origen": "X:/Peliculas/Sombre/Sombre.mp4",
       "inicio": "01:05:18.406",
-      "fin": "01:05:20.280",
+      "fin": "01:05:23.280",
       "es_intro": false,
       "intro_inicio": null,
       "intro_fin": null,
@@ -50,7 +50,7 @@
       "rating": 3.5,
       "archivo_origen": "X:/Peliculas/Sombre/Sombre.mp4",
       "inicio": "00:24:12.656",
-      "fin": "00:24:14.405",
+      "fin": "00:24:16.105",
       "es_intro": false,
       "intro_inicio": null,
       "intro_fin": null,
@@ -196,8 +196,7 @@
     "mode": "slowed",
     "fade_in": 3.0,
     "fade_out": 4.0,
-    "keep_diegetic": false,
-    "crossfade": 2.5
+    "keep_diegetic": false
   },
   "end_card_text": null,
   "end_card_seconds": 3.0,
