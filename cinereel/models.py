@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 TIME_FMT = "%H:%M:%S"
 
@@ -47,6 +47,10 @@ class Scene(BaseModel):
     intensity: int = Field(default=3, ge=1, le=5)
     note: Optional[str] = None
     intro_candidate: bool = False
+    # A2 (v2): quién marcó la escena. Una escena v1 sin el campo es "manual"
+    # (default). "auto" la propuso un detector (Bloque E), para medir después
+    # cuántas sugerencias automáticas se terminan descartando.
+    source: Literal["manual", "auto"] = "manual"
     look_override: Optional[Literal["none", "filmic", "cold", "warm"]] = None
     audio_peak: bool = False
 
@@ -66,15 +70,34 @@ class Scene(BaseModel):
 
 class MovieScenes(BaseModel):
     """Archivo scenes/<tmdb_id>.json"""
-    schema_version: int = 1
+    schema_version: int = 2
     tmdb_id: int
     title: str
     director: str
     year: int
     file: str
     rating: float = Field(ge=0, le=5)
-    watched_at: Optional[date] = None
+    # A5 (v2): metadatos de TMDB a nivel PELÍCULA (nunca de escena). Sirven
+    # como filtro de películas para criterios derivados (género/keyword/idioma),
+    # no se traducen a tags de escena.
+    genres: list[str] = []
+    keywords: list[str] = []
+    original_language: Optional[str] = None
+    # A1 (v2): lista de fechas de visualización (una película puede verse
+    # varias veces). Un revisionado de julio la hace elegible al reel de julio.
+    watchings: list[date] = []
     scenes: list[Scene] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _compat_v1(cls, data):
+        """Lectura retrocompatible: un archivo v1 con `watched_at` (string) se
+        mapea a `watchings` de un elemento. `watched_at` se descarta al leer;
+        al reescribir siempre se emite v2 con `watchings`."""
+        if isinstance(data, dict) and "watchings" not in data:
+            wa = data.get("watched_at")
+            data = {**data, "watchings": [wa] if wa else []}
+        return data
 
 
 class TagVocabulary(BaseModel):
@@ -111,6 +134,9 @@ class ClipSpec(BaseModel):
     archivo_origen: str
     inicio: str
     fin: str
+    # scene_id del banco, si el clip nació de una escena. Permite que
+    # `manifest.orden` (lista de scene_id) mande sobre el orden del cuerpo (B8).
+    scene_id: Optional[str] = None
     es_intro: bool = False
     intro_inicio: Optional[str] = None
     intro_fin: Optional[str] = None
@@ -145,11 +171,48 @@ class MusicSpec(BaseModel):
     crossfade: float = Field(default=2.5, ge=0)
 
 
+class Criterio(BaseModel):
+    """A4: qué filtro generó las candidatas (trazabilidad). El criterio de
+    selección y el `theme` visual son decisiones independientes."""
+    tipo: str  # mes | inicial | decada | director | genero | keyword | idioma | tag
+    valor: Optional[str] = None
+
+
+class Portada(BaseModel):
+    """A4: frame del grid, decisión editorial (antes el exporter tomaba el
+    segundo 2 a ciegas)."""
+    tmdb_id: Optional[int] = None
+    timestamp: Optional[str] = None  # HH:MM:SS[.mmm] dentro de la película
+
+
+class PublishedEntry(BaseModel):
+    """A3: una escena ya publicada. La llave es scene_id; tmdb_id es derivado."""
+    scene_id: str
+    tmdb_id: Optional[int] = None
+    reel: str
+    published_at: Optional[date] = None
+
+
+class PublishedLog(BaseModel):
+    """Archivo published.json (raíz del scene_bank)."""
+    schema_version: int = 1
+    published: list[PublishedEntry] = []
+
+
 class Manifest(BaseModel):
+    # Los manifiestos internos/legacy no declaran versión (default 1); los del
+    # contrato (que escribe MyCinema, A4) traen schema_version 2 + criterio.
     schema_version: int = 1
     titulo: str  # p. ej. "Mayo", "Monólogos Vol. 1"
     theme: str = "mensual"
     peliculas: list[ClipSpec]
+    # ---- Contrato v2 (A4): el manifiesto lo escribe MyCinema ----
+    # Qué filtro generó las candidatas (independiente del theme visual).
+    criterio: Optional[Criterio] = None
+    # Frame del grid como decisión editorial (ver también cover_ts/cover_align).
+    portada: Optional[Portada] = None
+    # Orden explícito por scene_id; None = regla del tema (mensual = rating asc).
+    orden: Optional[list[str]] = None
     # ---- Formato "edit" (tema trance y futuros) ----
     # Montaje métrico: duración EN PANTALLA de cada escena, uniforme.
     cut_seconds: Optional[float] = Field(default=None, gt=0)
