@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "titulo": "Agosto",
+  "theme": "mensual_v2",
+  "peliculas": [
+    {
+      "titulo": "Exotica",
+      "director": "Atom Egoyan",
+      "ano": "1994",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Exotica.1994.1080p.BluRay.mp4",
+      "inicio": "00:05:04.987",
+      "fin": "00:05:15.737",
+      "es_intro": true,
+      "intro_inicio": "01:22:16.000",
+      "intro_fin": "01:22:28.000"
+    },
+    {
+      "titulo": "Summer of Sam",
+      "director": "Spike Lee",
+      "ano": "1999",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Summer.of.Sam.1999.1080p.BluRay.mp4",
+      "inicio": "01:14:04.919",
+      "fin": "01:14:31.919"
+    },
+    {
+      "titulo": "Pusher",
+      "director": "Nicolas Winding Refn",
+      "ano": "1996",
+      "rating": 4.0,
+      "archivo_origen": "X:/Peliculas/Pusher.1996.1080p.BluRay.mp4",
+      "inicio": "00:45:44.672",
+      "fin": "00:46:06.171"
+    },
+    {
+      "titulo": "Fearless",
+      "director": "Ronny Yu",
+      "ano": "2006",
+      "rating": 4.0,
+      "archivo_origen": "X:/Peliculas/Fearless.mkv",
+      "inicio": "02:05:11.239",
+      "fin": "02:05:30.257"
+    }
+  ]
+}
