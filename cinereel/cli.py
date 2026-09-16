@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -33,7 +34,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import catalog, config, narrative, selector
-from .models import Manifest, MusicSpec
+from .models import Criterio, Manifest, MusicSpec, PublishedEntry
 from .publish.exporter import export
 from .render import audio as audio_mod
 from .render.encode import concat, master_music, render_clip, render_end_card
@@ -43,8 +44,10 @@ from .themes import get as get_theme
 app = typer.Typer(help="Pipeline de reels de cine automatizados.")
 scene_app = typer.Typer(help="Banco de escenas.")
 set_app = typer.Typer(help="Sets del Formato Ambiente.")
+published_app = typer.Typer(help="Registro de escenas publicadas (published.json).")
 app.add_typer(scene_app, name="scene")
 app.add_typer(set_app, name="set")
+app.add_typer(published_app, name="published")
 console = Console()
 
 
@@ -97,10 +100,16 @@ def build(
         data = json.loads(Path(manifest).read_text(encoding="utf-8"))
         m = Manifest.from_legacy(data) if "mes" in data else Manifest.model_validate(data)
     elif tag:
-        m = selector.by_tag(tag, titulo=title or tag.title(), theme=theme or tag)
+        # B4: el criterio de selección (tag) y la estética (theme) son
+        # independientes. Antes `theme or tag` acoplaba ambos: el reel de un
+        # tag quedaba atado a un tema con ese nombre. Ahora el theme default
+        # es "mensual" salvo que se pida otro.
+        m = selector.by_tag(tag, titulo=title or tag.title(), theme=theme or "mensual")
+        m.criterio = Criterio(tipo="tag", valor=tag)
     elif period:
         year, month = map(int, period.split("-"))
         m = selector.by_period(year, month, titulo=title or period, theme=theme or "mensual")
+        m.criterio = Criterio(tipo="mes", valor=period)
     else:
         console.print("[red]Indica --manifest, --tag o --period.[/red]")
         raise typer.Exit(1)
@@ -335,6 +344,90 @@ def paleta(
     console.print(f"🎨 {destino}")
     for c in datos["paleta_global"]:
         console.print(f"   {c['hex']}  peso {c['peso']:.0%}  {c['temperatura']}/{c['energia']}")
+
+
+# ------------------------------------------------------------------
+@app.command()
+def candidates(
+    criterio: str = typer.Argument(
+        ..., help="tipo:valor — mes:2026-07 · inicial:m · decada:2000 · "
+                  "director:refn · genero:thriller · keyword:venganza · "
+                  "idioma:ko · tag:violenta"),
+    min_rating: float = typer.Option(0.0, help="Rating mínimo de la película."),
+    libres: bool = typer.Option(False, help="Solo películas con alguna escena sin publicar."),
+):
+    """Candidatas para un criterio, marcando escenas ya publicadas.
+
+    El selector INFORMA; no arma el reel. La curaduría (qué entra) es humana:
+    esto es el fallback por consola del asistente de MyCinema (B6)."""
+    if ":" not in criterio:
+        console.print("[red]Formato: tipo:valor (p.ej. mes:2026-07)[/red]")
+        raise typer.Exit(1)
+    tipo, valor = criterio.split(":", 1)
+    try:
+        cands = selector.candidates(tipo, valor, min_rating=min_rating,
+                                    solo_con_libres=libres)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+    if not cands:
+        console.print("Sin candidatas para ese criterio.")
+        raise typer.Exit(0)
+
+    table = Table(title=f"Candidatas · {tipo}={valor}")
+    for col in ("Película", "Escena", "In → Out", "Estado"):
+        table.add_column(col)
+    libres_n = 0
+    for c in cands:
+        cab = f"{c.movie.title} ({c.movie.year})"
+        for i, sc in enumerate(c.scenes):
+            if sc.publicada:
+                estado = "[yellow]publicada: " + ", ".join(sc.published_in) + "[/yellow]"
+            else:
+                estado = "[green]libre[/green]"
+                libres_n += 1
+            table.add_row(cab if i == 0 else "", sc.scene.note or sc.scene.id,
+                          f"{sc.scene.in_} → {sc.scene.out}", estado)
+    console.print(table)
+    console.print(f"{len(cands)} películas · {libres_n} escenas libres")
+
+
+# ------------------------------------------------------------------
+@published_app.command("add")
+def published_add(
+    manifest: Path = typer.Option(..., help="Manifiesto del build ya publicado."),
+    reel: Optional[str] = typer.Option(None, help="Slug del reel (default: derivado del manifiesto)."),
+    fecha: Optional[str] = typer.Option(None, help="Fecha de publicación YYYY-MM-DD (default: hoy)."),
+):
+    """Registra en published.json las escenas de un build ya subido a Instagram.
+
+    Publicar es un acto humano (B7/A3): se corre DESPUÉS de subir. La unidad
+    de 'no repetir' es la ESCENA, así que se registra por scene_id."""
+    data = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    m = Manifest.from_legacy(data) if "mes" in data else Manifest.model_validate(data)
+    slug = reel or f"{m.titulo.replace(' ', '_')}_{m.theme}"
+    pub_fecha = date.fromisoformat(fecha) if fecha else date.today()
+
+    entries: list[PublishedEntry] = []
+    sin_id = 0
+    for c in m.peliculas:
+        if not c.scene_id:
+            sin_id += 1
+            continue
+        cabeza = c.scene_id.split("-")[0]
+        tmdb = int(cabeza) if cabeza.isdigit() else None
+        entries.append(PublishedEntry(scene_id=c.scene_id, tmdb_id=tmdb,
+                                      reel=slug, published_at=pub_fecha))
+    if not entries:
+        console.print("[yellow]Ningún clip tiene scene_id; nada que registrar "
+                      "(manifiesto viejo o legacy).[/yellow]")
+        raise typer.Exit(1)
+
+    path = catalog.registrar_publicadas(entries)
+    console.print(f"✅ {len(entries)} escenas registradas como publicadas en «{slug}»")
+    if sin_id:
+        console.print(f"[yellow]{sin_id} clips sin scene_id se omitieron.[/yellow]")
+    console.print(f"📄 {path}")
 
 
 # ------------------------------------------------------------------
