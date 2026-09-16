@@ -162,7 +162,8 @@ def build(
         if intro_clip is not None:
             with console.status("Renderizando intro..."):
                 rendered.append(render_clip(intro_clip, th.look, workdir, as_intro=True,
-                                            intro_lines=(th.intro_line1, m.titulo)))
+                                            intro_lines=(th.intro_line1, m.titulo),
+                                            intro_accent_line1=th.intro_accent_line1))
             console.print("✅ Intro lista")
 
         for i, clip in enumerate(body):

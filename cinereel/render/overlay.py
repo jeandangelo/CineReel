@@ -136,7 +136,16 @@ def scene_title_overlay(titulo: str, rating: float, accent: RGB, dest: str) -> s
     y_stars = (H // 2 + 50) * scale
 
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    x_titulo = _center_x(probe, titulo.upper(), f_titulo, W2)
+
+    # Un título largo ("Nadie está a salvo de Sam") se cortaba contra los
+    # bordes del lienzo: la placa se achica hasta entrar en el ancho útil.
+    texto = titulo.upper()
+    max_w = W2 - 120 * scale
+    while (probe.textbbox((0, 0), texto, font=f_titulo)[2] > max_w
+           and f_titulo.size > 44 * scale):
+        f_titulo = _font("titulo", f_titulo.size - 4 * scale)
+
+    x_titulo = _center_x(probe, texto, f_titulo, W2)
     stars_box = probe.textbbox((0, 0), STARS, font=f_stars)
     stars_w = stars_box[2] - stars_box[0]
     x_stars = (W2 - stars_w) // 2
@@ -144,13 +153,12 @@ def scene_title_overlay(titulo: str, rating: float, accent: RGB, dest: str) -> s
     # Sombra difuminada para legibilidad sobre cualquier fotografía.
     shadow = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
     s = ImageDraw.Draw(shadow)
-    s.text((x_titulo, y_titulo), titulo.upper(), font=f_titulo, fill=(0, 0, 0, 210))
+    s.text((x_titulo, y_titulo), texto, font=f_titulo, fill=(0, 0, 0, 210))
     s.text((x_stars, y_stars), STARS, font=f_stars, fill=(0, 0, 0, 210))
     shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6 * scale))
 
     txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
-    ImageDraw.Draw(txt).text((x_titulo, y_titulo), titulo.upper(),
-                             font=f_titulo, fill=accent)
+    ImageDraw.Draw(txt).text((x_titulo, y_titulo), texto, font=f_titulo, fill=accent)
 
     # Estrellas con máscara de rating: llenas en acento, vacías en gris.
     stars = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
@@ -243,10 +251,15 @@ def clip_overlay(titulo: str, director: str, ano: str, rating: float,
 # Overlay de intro
 # ------------------------------------------------------------------
 
-def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str) -> str:
+def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str,
+                  accent_line1: bool = False) -> str:
     """Tipografía de la intro sobre lienzo transparente: las letras caen
     sobre la imagen del clip (centrado en el lienzo, igual que la escena).
-    La sombra difuminada garantiza legibilidad sin plantilla de fondo."""
+    La sombra difuminada garantiza legibilidad sin plantilla de fondo.
+
+    accent_line1 tiñe TAMBIÉN la línea chica con el acento K-Means (en vez
+    del blanco): decide el tema, para que las versiones del mensual puedan
+    compararse sin que una toque a la otra."""
     lay = layout()
     scale = 2
     W, H = lay.canvas_w, lay.canvas_h
@@ -260,6 +273,23 @@ def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str) -> str:
     track_top, track_main = 20 * scale, 2 * scale
 
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+
+    # Ajuste al ancho útil: el texto de la intro lo decide el tema y puede
+    # ser bastante más largo que el de v1 ("películas que he visto", que
+    # entraba justo). Sin esto la línea se cortaba contra los bordes del
+    # lienzo. Primero cede el tracking, que es puro aire; recién después
+    # el cuerpo de la letra.
+    max_w = W2 - 120 * scale
+    while _tracked_width(probe, top, f_small, track_top) > max_w:
+        if track_top > 4 * scale:
+            track_top -= 2 * scale
+        elif f_small.size > 22 * scale:
+            f_small = _font("info", f_small.size - 2 * scale)
+        else:
+            break
+    while _tracked_width(probe, main, f_big, track_main) > max_w and f_big.size > 48 * scale:
+        f_big = _font("titulo", f_big.size - 4 * scale)
+
     x_top = (W2 - _tracked_width(probe, top, f_small, track_top)) // 2
     x_main = (W2 - _tracked_width(probe, main, f_big, track_main)) // 2
     y_top = H2 // 2 - 120 * scale
@@ -273,7 +303,8 @@ def intro_overlay(linea1: str, linea2: str, accent: RGB, dest: str) -> str:
 
     txt = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
     d = ImageDraw.Draw(txt)
-    _draw_tracked(d, x_top, y_top, top, f_small, (240, 240, 240), track_top)
+    _draw_tracked(d, x_top, y_top, top, f_small,
+                  accent if accent_line1 else (240, 240, 240), track_top)
     _draw_tracked(d, x_main, y_main, main, f_big, accent, track_main)
 
     combined = Image.alpha_composite(shadow, txt).resize((W, H), Image.Resampling.LANCZOS)

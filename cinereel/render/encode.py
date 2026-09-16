@@ -52,7 +52,8 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
                 as_intro: bool = False, intro_lines: tuple[str, str] | None = None,
                 show_title: bool = True, speed: float = 1.0,
                 fade: float | None = None, mute: bool = False,
-                idx: int = 0, title_letters: str | None = None) -> Path:
+                idx: int = 0, title_letters: str | None = None,
+                intro_accent_line1: bool = False) -> Path:
     """Renderiza un clip completo (o la intro) con la estética del tema.
 
     speed<1 ralentiza el video (la duración en pantalla = fuente/speed).
@@ -82,7 +83,8 @@ def render_clip(clip: ClipSpec, look: LookSpec, workdir: Path,
         # Acento K-Means del propio clip: tiñe la tipografía.
         accent = vibrant_color(str(raw))
         l1, l2 = intro_lines or ("películas que he visto", clip.titulo)
-        intro_overlay(l1, l2, accent, str(overlay_png))
+        intro_overlay(l1, l2, accent, str(overlay_png),
+                      accent_line1=intro_accent_line1)
     elif show_title:
         # Placa breve de título+rating; el resto de la info va al caption.
         accent = vibrant_color(str(raw))
