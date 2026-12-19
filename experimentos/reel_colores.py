@@ -60,9 +60,11 @@ FAMILIAS = {
     "violeta": {"hue": [(260, 340)],         "sentimiento": "misterio"},
     "blanco": {"hue": [],                    "sentimiento": "verdad"},
 }
-# Duración de cada plano en beats. La referencia usa 2 (rápido, ~1,1 s);
-# la versión pausada (default) va a 6-8 beats, ~3,4-4,5 s por plano.
-PATRON_BEATS = [6, 6, 8]
+# Duración objetivo de cada plano, en segundos y en ciclo; se cuantiza al
+# beat más cercano de la música. La referencia va a ~1,1 s; la versión
+# pausada (aprobada en la prueba de Hero) a ~3,4-4,5 s. Va en segundos y no
+# en beats para que un slowed (que divide el tempo) no duplique los planos.
+PATRON_SEGUNDOS = [3.4, 3.4, 4.5]
 SEPARACION_MIN = 60.0           # s entre escenas elegidas (que no se repita la toma)
 MARGEN_TOMA = 4.0               # s alrededor del fotograma para buscar los cortes de la película
 
@@ -209,7 +211,8 @@ def seleccionar(fotos: list[Fotograma], n_grupos: int = 4,
 
 
 def grilla_de_cortes(musica: Path, inicio_musica: float, n_planos: int, intro: float,
-                     ffmpeg: str, patron: list[int]) -> tuple[list[float], dict]:
+                     ffmpeg: str, segundos: list[float], beats: list[int] | None = None
+                     ) -> tuple[list[float], dict]:
     """Instantes de corte (s desde el inicio del reel) a contratiempo."""
     tmp = musica.parent / f"_{musica.stem}_recorte.wav"
     subprocess.run([ffmpeg, "-y", "-v", "error", "-ss", str(inicio_musica), "-i", str(musica),
@@ -230,7 +233,11 @@ def grilla_de_cortes(musica: Path, inicio_musica: float, n_planos: int, intro: f
     k0 = max(1, round((intro - contratiempo) / periodo))
     cortes = [contratiempo + k0 * periodo]
     for i in range(n_planos):
-        cortes.append(cortes[-1] + patron[i % len(patron)] * periodo)
+        if beats:
+            n = beats[i % len(beats)]
+        else:
+            n = max(1, round(segundos[i % len(segundos)] / periodo))
+        cortes.append(cortes[-1] + n * periodo)
     info["periodo"] = round(periodo, 4)
     return cortes, info
 
@@ -383,11 +390,14 @@ def main() -> None:
     ap.add_argument("--frames", type=Path, required=True)
     ap.add_argument("--musica", type=Path, required=True)
     ap.add_argument("--musica-inicio", type=float, default=0.0)
+    ap.add_argument("--musica-velocidad", type=float, default=1.0,
+                    help="<1 = slowed (velocidad y tono juntos, como el edit de Sombre); ej. 0.5")
     ap.add_argument("--titulo", required=True)
     ap.add_argument("--salida", type=Path, required=True)
     ap.add_argument("--intro", type=float, default=4.5, help="segundos aproximados de intro")
-    ap.add_argument("--beats", default=",".join(map(str, PATRON_BEATS)),
-                    help="beats por plano, en ciclo (ej. 2,2,3 rápido como la referencia)")
+    ap.add_argument("--segundos", default=",".join(map(str, PATRON_SEGUNDOS)),
+                    help="duración objetivo por plano, en ciclo (ej. 1.1,1.1,1.7 = ritmo de la referencia)")
+    ap.add_argument("--beats", default="", help="alternativa exacta: beats por plano, en ciclo")
     ap.add_argument("--fundido", type=float, default=1.2, help="fundido de entrada y salida (s)")
     ap.add_argument("--grupos", type=int, default=4)
     ap.add_argument("--separacion", type=float, default=SEPARACION_MIN,
@@ -402,6 +412,17 @@ def main() -> None:
     a.salida.mkdir(parents=True, exist_ok=True)
     tmp = a.salida / "_tmp"
     tmp.mkdir(exist_ok=True)
+    if not 0 < a.musica_velocidad <= 1:
+        sys.exit("--musica-velocidad debe estar entre 0 y 1")
+    if a.musica_velocidad < 1:
+        # Slowed con la MISMA cadena del tema trance (asetrate + aresample,
+        # nunca atempo). El loudnorm va después, en la mezcla final.
+        from cinereel.render.audio import slowed_chain
+        lenta = tmp / "musica_slowed.wav"
+        _ff(ffmpeg, "-ss", str(a.musica_inicio), "-i", str(a.musica), "-vn",
+            "-af", slowed_chain(a.musica_velocidad), str(lenta))
+        print(f"Música slowed al {a.musica_velocidad:.0%}: {_duracion(ffprobe, lenta):.1f}s")
+        a.musica, a.musica_inicio = lenta, 0.0
     fuentes = {"titulo": cfg["fonts"]["titulo"], "info": cfg["fonts"]["info"],
                "respaldo_titulo": [a.fuente_titulo, "C:/Windows/Fonts/georgiab.ttf",
                                    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"],
@@ -428,8 +449,10 @@ def main() -> None:
     planos = [p for g in grupos for p in g["planos"]]
 
     # 3. Tiempos sobre la música.
-    patron = [int(x) for x in a.beats.split(",") if x.strip()]
-    cortes, info_musica = grilla_de_cortes(a.musica, a.musica_inicio, len(planos), a.intro, ffmpeg, patron)
+    segundos = [float(x) for x in a.segundos.split(",") if x.strip()]
+    beats = [int(x) for x in a.beats.split(",") if x.strip()] or None
+    cortes, info_musica = grilla_de_cortes(a.musica, a.musica_inicio, len(planos), a.intro, ffmpeg,
+                                           segundos, beats)
     largo_musica = _duracion(ffprobe, a.musica) - a.musica_inicio
     if cortes[-1] > largo_musica:
         print(f"⚠ El reel ({cortes[-1]:.1f}s) es más largo que la música ({largo_musica:.1f}s); "
