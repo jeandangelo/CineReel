@@ -1,9 +1,69 @@
 # CineReel 🎬
 
-Pipeline de reels de cine automatizados, integrado con **MyCinema**.
-Evolución profesional del proyecto `ig`: banco de escenas etiquetadas,
-temas estéticos completos, feed de Instagram geométricamente uniforme
-y calidad de exportación pensada para sobrevivir la recompresión.
+Pipeline en Python que arma reels de cine para Instagram a partir de escenas
+que marco mientras veo películas en
+[MyCinema](https://github.com/jeandangelo/MyCinema). Elige las escenas,
+las monta con un estilo visual definido, normaliza el audio y entrega el
+video, la portada y el texto listos para publicar.
+
+> Proyecto personal en desarrollo, hecho mientras estudio Ingeniería Civil
+> Informática. Nació de un hobby: publicar recopilaciones de las películas
+> que veo cada mes.
+
+<!-- Capturas: descomentar cuando estén en docs/capturas/
+## Ejemplos
+
+| Reel (frame) | Portada del grid |
+|--------------|------------------|
+| ![Frame de un reel](docs/capturas/reel.jpg) | ![Portada](docs/capturas/portada.jpg) |
+-->
+
+## Por qué lo hice
+
+Armar cada reel a mano en un editor me tomaba horas: buscar las escenas,
+recortarlas, poner títulos, igualar el volumen y cuidar que nada quedara
+tapado por la interfaz de Instagram. Quería dedicar ese tiempo a elegir las
+escenas, que es la parte que disfruto, y que el resto fuera automático y
+siempre con la misma calidad.
+
+## Qué hace
+
+- **Banco de escenas**: lee las escenas marcadas y etiquetadas en MyCinema
+  (JSON con un contrato versionado, [SCHEMA.md](SCHEMA.md)).
+- **Criterios de selección**: por mes, década, director, género, idioma,
+  etiqueta… y recuerda qué escenas ya se publicaron para no repetirlas.
+- **Temas visuales** intercambiables (mensual, monólogos, trance…): color,
+  grano, tipografía y hashtags.
+- **Render con FFmpeg**: composición fija sobre negro, placa de título
+  teñida con el color dominante del clip (K-Means), audio normalizado a
+  -14 LUFS y exportación pensada para sobrevivir la recompresión de Instagram.
+- **Portada** recortada al formato del grid y centrada en el rostro.
+- **Diagnóstico** (`cinereel doctor`) que falla si algún texto invade las
+  zonas que tapa la interfaz de Instagram.
+
+## Con qué está hecho
+
+- **Python 3.12** con **uv** como gestor de entornos.
+- **FFmpeg**: todo el montaje se arma como un único `filter_complex`.
+- **Pydantic** para validar los datos (espejo del contrato con MyCinema).
+- **OpenCV** y **scikit-learn** para detectar rostros y sacar el color
+  dominante de cada clip; **Typer** + **Rich** para la línea de comandos.
+- **pytest** para las pruebas.
+
+## Lo que aprendí
+
+- Diseñar con **una sola autoridad por decisión**: la geometría, el grafo de
+  FFmpeg y el estilo viven cada uno en un solo módulo, así un cambio no
+  rompe tres lugares.
+- Procesamiento de video y audio: escalado sin recortar la composición,
+  espacio de color BT.709, CRF y normalización de sonoridad en dos pasadas.
+- **Contratos de datos versionados** entre dos programas en lenguajes
+  distintos (Python y C#), con lectura compatible hacia atrás.
+- Verificar un render mirando frames reales, no solo que el programa "corra".
+
+---
+
+## Detalle técnico
 
 ## Requisitos (Windows)
 
@@ -27,7 +87,7 @@ Todo vive en `config.toml`. Lo primero que debes ajustar:
 
 ```toml
 [paths]
-scene_bank = "G:/Mi unidad/CineReel/scene_bank"   # tu Drive clonado
+scene_bank = "C:/CineReel/scene_bank"   # carpeta LOCAL (no sobre la unidad de Drive)
 ```
 
 ## Uso
@@ -67,7 +127,7 @@ Ver `BLUEPRINT_CineReel.md` (diseño completo) y `SCHEMA.md` (contrato de
 datos compartido con MyCinema). Resumen del flujo:
 
 ```
-MyCinema (marca escenas viendo la peli) → scene_bank/ en Drive
+MyCinema (marca escenas viendo la peli) → scene_bank/ (carpeta local)
     → selector (consulta por tag/período) → manifiesto
     → render (geometría fija + tema + loudnorm + CRF) → output/
 ```
