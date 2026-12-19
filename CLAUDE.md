@@ -28,6 +28,12 @@ Documentos clave (leerlos antes de cambios grandes):
   selección y tema visual desacoplados. Lectura v1 retrocompatible.
 - **Criterios derivados** (`selector.candidates`): mes/inicial/decada/director/
   genero/keyword/idioma/tag — fuente principal de formatos, sin etiquetar.
+- **Analizador de edits de referencia** (`cinereel analizar`, dic-2026):
+  ingeniería inversa de un edit ajeno → `receta.json` + `linea_tiempo.png`
+  (cortes, duraciones, métrico/rítmico/libre, tempo y cortes-en-beat,
+  fundidos, luz y paleta) con sugerencia de tema/parámetros. Sin modelos de
+  visión ni dependencias nuevas (OpenCV + numpy + ffmpeg). Pendiente:
+  calibrar umbrales con edits reales.
 - **Pendiente**: MyCinema Bloque C (C1 biblioteca=archivo, C2 exportador v2,
   C3 captura sin interrupción I/O, C4 etiquetador por lotes, C6 asistente
   "Crear reel"), Bloque D (server), Bloque E (detectores). Montar X: como tarea
@@ -71,6 +77,7 @@ uv run cinereel build --period 2026-07 --title "Julio"
 uv run cinereel build --tag monologos --title "Vol. 1" --theme monologos
 uv run cinereel build --manifest builds/sombre_trance.json   # edit trance
 uv run cinereel paleta "X:\Peliculas\Oldboy.mkv" --titulo "Oldboy" --saltar-fin 5   # formato color
+uv run cinereel analizar "C:\CineReel\referencias\edit.mp4"   # receta de un edit ajeno
 uv run cinereel scene ls
 uv run pytest                                           # correr SIEMPRE antes de commit
 ```
