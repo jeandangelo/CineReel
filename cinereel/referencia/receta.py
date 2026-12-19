@@ -59,18 +59,52 @@ def alineacion_con_beats(cortes: list[float], beats: np.ndarray, periodo: float)
     cercano = dist.min(axis=1)
     signo = (cortes_a - beats[dist.argmin(axis=1)])
     azar = min(1.0, 2 * TOLERANCIA_BEAT / periodo)
+    # Fase de cada corte dentro del beat (0 = en el beat, 0.5 = a contratiempo)
+    # y cuán concentradas están (longitud del vector medio, 0-1). Un editor
+    # puede cortar siempre "en el y" del compás: no cae en el beat pero está
+    # igual de amarrado a la grilla. Al azar, la concentración ronda 1/√n.
+    fases = ((cortes_a - beats[0]) / periodo) % 1.0
+    vector = np.exp(2j * np.pi * fases).mean()
     return {
         "fraccion": _r((cercano <= TOLERANCIA_BEAT).mean()),
         "azar": _r(azar),
         # Positivo = el corte llega DESPUÉS del beat.
         "desfase_mediano": _r(np.median(signo)),
+        "concentracion_fase": _r(abs(vector)),
+        "fase_media": _r((np.angle(vector) / (2 * np.pi)) % 1.0, 2),
     }
 
 
-def clasificar(cv: float, alineacion: dict | None) -> dict:
-    """métrico / rítmico / libre (pueden coexistir: métrico sobre el pulso)."""
+def alineacion_con_ataques(cortes: list[float], ataques: np.ndarray, duracion: float) -> dict:
+    """Qué fracción de cortes cae sobre un ACENTO de la música (golpe, nota,
+    entrada de un instrumento), aunque no esté en la grilla del tempo. Muchos
+    editores cortan "a oído" sobre los acentos, no sobre el metrónomo."""
+    if not len(cortes) or not len(ataques) or duracion <= 0:
+        return {"fraccion": 0.0, "azar": 0.0}
+    cercano = np.abs(np.array(cortes)[:, None] - ataques[None, :]).min(axis=1)
+    densidad = len(ataques) / duracion
+    return {
+        "fraccion": _r((cercano <= TOLERANCIA_BEAT).mean()),
+        "azar": _r(min(1.0, 2 * TOLERANCIA_BEAT * densidad)),
+    }
+
+
+CONCENTRACION_MINIMA = 0.6   # fase de corte "amarrada" a la grilla del tempo
+
+
+def _significativa(al: dict | None) -> bool:
+    if not al:
+        return False
+    if al["fraccion"] >= max(0.5, 2 * al["azar"]):
+        return True
+    return al.get("concentracion_fase", 0.0) >= CONCENTRACION_MINIMA
+
+
+def clasificar(cv: float, alineacion: dict | None, acentos: dict | None = None) -> dict:
+    """métrico / rítmico / libre (pueden coexistir: métrico sobre el pulso).
+    Rítmico = los cortes caen en la grilla del tempo O sobre los acentos."""
     metrico = cv < CV_METRICO
-    ritmico = bool(alineacion) and alineacion["fraccion"] >= max(0.5, 2 * alineacion["azar"])
+    ritmico = _significativa(alineacion) or _significativa(acentos)
     if metrico and ritmico:
         tipo, lectura = "metrico_sobre_pulso", (
             "Planos de duración casi igual y cortes sobre el beat: un metrónomo que "
@@ -81,7 +115,8 @@ def clasificar(cv: float, alineacion: dict | None) -> dict:
             "(como el edit de Sombre).")
     elif ritmico:
         tipo, lectura = "ritmico", (
-            "Duraciones variables pero los cortes caen en los beats: la música dicta el montaje.")
+            "Duraciones variables pero los cortes siguen la música (beat, contratiempo o "
+            "acentos): la música dicta el montaje.")
     else:
         tipo, lectura = "libre", (
             "Ni duración fija ni corte en beat: el montaje lo dicta el contenido de cada plano.")
@@ -123,10 +158,36 @@ def evolucion(planos: list[video_mod.Plano], tercios: int = 3) -> list[dict]:
     return salida
 
 
+def resumen_composicion(planos: list[video_mod.Plano]) -> dict:
+    """Cuántos planos van en cada composición y cómo se alternan."""
+    con_imagen = [p for p in planos if not p.negro and p.composicion]
+    conteo: dict[str, int] = {}
+    secuencia = []
+    for p in con_imagen:
+        n = p.composicion["paneles"]
+        clave = {1: "completo", 2: "diptico", 3: "triptico"}.get(n, f"{n}_paneles")
+        conteo[clave] = conteo.get(clave, 0) + 1
+        secuencia.append(n)
+    alternancias = sum(1 for x, y in zip(secuencia, secuencia[1:]) if x != y)
+    return {
+        "conteo": conteo,
+        "secuencia_paneles": secuencia,
+        # 1.0 = cambia de composición en cada corte; 0 = siempre la misma.
+        "alternancia": _r(alternancias / max(1, len(secuencia) - 1), 2),
+        "con_barras_negras": sum(1 for p in con_imagen if p.composicion["barras_negras"]),
+    }
+
+
 def sugerencia_cinereel(clase: dict, est: dict, fundidos: dict,
-                        aud: audio_mod.AnalisisAudio | None, beats_por_plano: float | None) -> dict:
+                        aud: audio_mod.AnalisisAudio | None, beats_por_plano: float | None,
+                        composicion: dict | None = None) -> dict:
     """Traducción a parámetros de CineReel. Es una propuesta, no se aplica sola."""
     sug: dict = {"fade_in": fundidos["entrada"], "fade_out": fundidos["salida"]}
+    if composicion and any(k != "completo" for k in composicion["conteo"]):
+        sug["aviso_composicion"] = (
+            "El edit usa mosaicos (varios paneles por cuadro). CineReel hoy no los "
+            "compone y la invariante 1 (composición única sobre negro) lo impide: "
+            "adoptarlo es una decisión de dirección, no un parámetro.")
     if clase["metrico"]:
         sug["theme"] = "trance"
         sug["cut_seconds"] = round(est["mediana"] / 0.05) * 0.05
@@ -157,12 +218,14 @@ def analizar(ruta: Path, ffmpeg: str = "ffmpeg") -> dict:
     est = estadisticas_duraciones([p.duracion for p in interiores] or [planos[0].duracion])
     cortes_s = [c / senal.fps for c in cortes_f]
 
-    alin = None
+    alin = acentos = None
     beats_por_plano = None
     if aud is not None and aud.pulso_marcado and len(aud.beats) >= 4:
         alin = alineacion_con_beats(cortes_s, aud.beats, aud.periodo)
         beats_por_plano = _r(est["mediana"] / aud.periodo, 2)
-    clase = clasificar(est["cv"], alin)
+    if aud is not None:
+        acentos = alineacion_con_ataques(cortes_s, aud.ataques, aud.duracion)
+    clase = clasificar(est["cv"], alin, acentos)
     fundidos = {
         "entrada": video_mod.medir_fundido(senal.luma, senal.fps),
         "salida": video_mod.medir_fundido(senal.luma, senal.fps, desde_el_final=True),
@@ -192,6 +255,7 @@ def analizar(ruta: Path, ffmpeg: str = "ffmpeg") -> dict:
             "brillo_hz": aud.centroide_hz,
             "rango_dinamico_db": _r(np.percentile(aud.rms_db, 95) - np.percentile(aud.rms_db, 10), 1),
             "alineacion_cortes": alin,
+            "cortes_en_acentos": acentos,
             "beats_por_plano": beats_por_plano,
         },
         "luz": {
@@ -200,11 +264,14 @@ def analizar(ruta: Path, ffmpeg: str = "ffmpeg") -> dict:
             "evolucion": evolucion(planos),
         },
         "paleta": paleta_global(senal.pixeles_muestra),
-        "sugerencia_cinereel": sugerencia_cinereel(clase, est, fundidos, aud, beats_por_plano),
+        "composicion": resumen_composicion(planos),
+        "sugerencia_cinereel": sugerencia_cinereel(clase, est, fundidos, aud, beats_por_plano,
+                                                   resumen_composicion(planos)),
         "planos": [
             {"n": i + 1, "inicio": _r(p.inicio), "fin": _r(p.fin), "duracion": _r(p.duracion),
              "luma": _r(p.luma, 1), "saturacion": _r(p.saturacion, 1), "color": _hex(p.color),
-             "negro": p.negro}
+             "negro": p.negro, "paneles": p.composicion.get("paneles"),
+             "franjas": p.composicion.get("franjas")}
             for i, p in enumerate(planos)
         ],
     }

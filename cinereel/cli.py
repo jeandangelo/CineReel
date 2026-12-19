@@ -385,12 +385,20 @@ def analizar(
         if a["pulso_marcado"]:
             t.add_row("Música", f"{a['tempo_bpm']} BPM · brillo {a['brillo_hz']:.0f} Hz · "
                                 f"{a['beats_por_plano']} beats por plano")
-            t.add_row("Cortes en beat", f"{al.get('fraccion', 0):.0%} (azar ≈ {al.get('azar', 0):.0%})")
+            t.add_row("Cortes en beat", f"{al.get('fraccion', 0):.0%} (azar ≈ {al.get('azar', 0):.0%}) · "
+                                        f"fase {al.get('fase_media')} amarrada al "
+                                        f"{al.get('concentracion_fase', 0):.0%}")
         else:
             t.add_row("Música", f"sin pulso marcado (claridad {a['claridad_pulso']}) · "
                                 f"brillo {a['brillo_hz']:.0f} Hz — atmosférica")
+        ac = a.get("cortes_en_acentos") or {}
+        t.add_row("Cortes en acentos", f"{ac.get('fraccion', 0):.0%} (azar ≈ {ac.get('azar', 0):.0%})")
     else:
         t.add_row("Música", "sin audio")
+    comp = r["composicion"]
+    t.add_row("Composición", ", ".join(f"{k} ×{v}" for k, v in comp["conteo"].items())
+              + f" · alternancia {comp['alternancia']:.0%}"
+              + (f" · {comp['con_barras_negras']} con barras negras" if comp["con_barras_negras"] else ""))
     t.add_row("Luz", f"luma {r['luz']['luma_mediana']} · saturación {r['luz']['saturacion_mediana']}")
     t.add_row("Paleta", "  ".join(c["hex"] for c in r["paleta"]))
     t.add_row("Sugerencia", json.dumps(r["sugerencia_cinereel"], ensure_ascii=False))

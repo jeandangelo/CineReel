@@ -101,7 +101,21 @@ def estimar_tempo(env: np.ndarray) -> tuple[float, float]:
     bpms = 60.0 * fps_env / lags
     # Prior log-gaussiano alrededor del tempo preferido (1 octava ≈ 1 sigma).
     prior = np.exp(-0.5 * (np.log2(bpms / BPM_PREFERIDO)) ** 2)
-    mejor = lags[np.argmax(ac[lags] * prior)]
+    # Armónicos: un tempo real se repite también a 2 y 4 beats (compás). Sin
+    # esto, un patrón en tresillo (4:3 del tempo) puede ganarle al pulso.
+    # El lag es entero (ventanas de HOP): k×L puede caer a una ventana del
+    # pico real, así que cada armónico toma el máximo en ±k ventanas.
+    def ac_en(k: int) -> np.ndarray:
+        out = np.zeros(len(lags))
+        for j, lag in enumerate(lags):
+            a, b = k * lag - k, k * lag + k + 1
+            if a < len(ac):
+                out[j] = ac[a:min(b, len(ac))].max()
+        return out
+    puntaje = ac_en(1) + 0.5 * ac_en(2) + 0.25 * ac_en(4)
+    mejor = int(lags[np.argmax(puntaje * prior)])
+    # Ajusta al pico real dentro de ±1 ventana antes de refinar.
+    mejor = mejor - 1 + int(np.argmax(ac[mejor - 1:mejor + 2])) if mejor >= 1 else mejor
     # Refinamiento parabólico del máximo para no quedar cuantizado al HOP.
     if lag_min < mejor < lag_max:
         y0, y1, y2 = ac[mejor - 1], ac[mejor], ac[mejor + 1]

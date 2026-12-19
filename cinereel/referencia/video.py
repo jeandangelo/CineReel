@@ -50,6 +50,7 @@ class SenalVideo:
     ancho: int = 0
     alto: int = 0
     pixeles_muestra: list[np.ndarray] = field(default_factory=list)  # para k-means
+    grises: list[np.ndarray] = field(default_factory=list)  # frames reducidos (composición)
 
 
 @dataclass
@@ -62,6 +63,7 @@ class Plano:
     saturacion: float
     color: tuple[int, int, int]
     negro: bool
+    composicion: dict = field(default_factory=dict)
 
     @property
     def duracion(self) -> float:
@@ -83,7 +85,7 @@ def leer_senal(ruta: Path) -> SenalVideo:
     ancho = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     alto = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-    lumas, sats, colores, scores, formas, tonos, muestras = [], [], [], [], [], [], []
+    lumas, sats, colores, scores, formas, tonos, muestras, grises = [], [], [], [], [], [], [], []
     hist_prev = gris_prev = hs_prev = norm_prev = None
     i = 0
     try:
@@ -120,6 +122,7 @@ def leer_senal(ruta: Path) -> SenalVideo:
                 formas.append(float(np.abs(norm - norm_prev).mean()))
                 tonos.append(cv2.compareHist(hs_prev, hs, cv2.HISTCMP_BHATTACHARYYA)
                              if hs.sum() > 0 and hs_prev.sum() > 0 else 0.0)
+            grises.append(gris)
             if i % 6 == 0:
                 muestras.append(cv2.cvtColor(chico, cv2.COLOR_BGR2RGB).reshape(-1, 3)[::4])
             hist_prev, gris_prev, norm_prev, hs_prev = hist, gris.astype(np.int16), norm, hs
@@ -134,7 +137,7 @@ def leer_senal(ruta: Path) -> SenalVideo:
         luma=np.array(lumas), saturacion=np.array(sats),
         color=np.array(colores), score_corte=np.array(scores), score_forma=np.array(formas),
         score_tono=np.array(tonos),
-        ancho=ancho, alto=alto, pixeles_muestra=muestras,
+        ancho=ancho, alto=alto, pixeles_muestra=muestras, grises=grises,
     )
 
 
@@ -205,8 +208,76 @@ def construir_planos(senal: SenalVideo, cortes: list[int]) -> list[Plano]:
             saturacion=float(np.median(senal.saturacion[a:b])),
             color=tuple(int(v) for v in np.median(senal.color[a:b], axis=0)),
             negro=luma < LUMA_NEGRO,
+            composicion=composicion_plano(senal, a, b),
         ))
     return planos
+
+
+# ----------------------------- composición -------------------------------
+# Mosaicos (tríptico, díptico) y barras negras. Los editores dividen el
+# cuadro en fracciones simples, así que solo se buscan bordes ahí: eso evita
+# confundir un horizonte o una baldosa con la división entre paneles.
+
+FRACCIONES = (1 / 4, 1 / 3, 1 / 2, 2 / 3, 3 / 4)
+UMBRAL_SALTO = 10          # salto de gris entre filas vecinas para contar
+COBERTURA_FUERTE = 0.80    # fracción del ancho que cruza un borde seguro
+COBERTURA_PAREJA = 0.50    # basta esto si su pareja (1/3 ↔ 2/3) es segura
+CORRELACION_MAXIMA = 0.30  # filas a ambos lados de un borde real no se parecen
+                           # (un tablero de auto, recto y de lado a lado, da ~0.4)
+FRAMES_COMPOSICION = 9
+
+
+def _medir_borde(grises: list[np.ndarray], fraccion: float) -> tuple[float, float]:
+    """(cobertura, correlación) medianas en la fila de esa fracción (±2 filas)."""
+    alto = grises[0].shape[0]
+    y0 = round(fraccion * alto)
+    mejor_cob, mejor_cor = 0.0, 1.0
+    for y in range(max(1, y0 - 2), min(alto - 3, y0 + 2)):
+        cob, cor = [], []
+        for g in grises:
+            g = g.astype(np.float32)
+            cob.append(float((np.abs(g[y + 1] - g[y]) > UMBRAL_SALTO).mean()))
+            arriba, abajo = g[y - 1], g[y + 2]
+            if arriba.std() > 1 and abajo.std() > 1:
+                cor.append(float(np.corrcoef(arriba, abajo)[0, 1]))
+            else:
+                # Fila plana (p. ej. barra negra contra imagen): sin correlación medible.
+                cor.append(0.0 if abs(arriba.mean() - abajo.mean()) > UMBRAL_SALTO else 1.0)
+        mejor_cob = max(mejor_cob, float(np.median(cob)))
+        mejor_cor = min(mejor_cor, float(np.median(cor)))
+    return mejor_cob, mejor_cor
+
+
+def composicion_plano(senal: SenalVideo, a: int, b: int) -> dict:
+    """Paneles visibles del plano y barras negras."""
+    if not senal.grises:
+        return {}
+    idx = sorted(set(np.linspace(a, b - 1, FRAMES_COMPOSICION).astype(int).tolist()))
+    grises = [senal.grises[i] for i in idx]
+    medidas = {f: _medir_borde(grises, f) for f in FRACCIONES}
+    seguros = {f for f, (cob, cor) in medidas.items()
+               if cob >= COBERTURA_FUERTE and cor <= CORRELACION_MAXIMA}
+    parejas = {1 / 3: 2 / 3, 2 / 3: 1 / 3, 1 / 4: 3 / 4, 3 / 4: 1 / 4}
+    bordes = set(seguros)
+    for f in seguros:
+        p = parejas.get(f)
+        if p is not None and medidas[p][0] >= COBERTURA_PAREJA:
+            bordes.add(p)
+
+    medio = grises[len(grises) // 2]
+    alto = medio.shape[0]
+    limites = [0.0, *sorted(bordes), 1.0]
+    franjas = []
+    for y0, y1 in zip(limites[:-1], limites[1:]):
+        trozo = medio[int(y0 * alto):max(int(y0 * alto) + 1, int(y1 * alto))]
+        franjas.append({"desde": round(y0, 3), "hasta": round(y1, 3),
+                        "negra": bool(trozo.mean() < LUMA_NEGRO)})
+    paneles = [f for f in franjas if not f["negra"]]
+    return {
+        "paneles": len(paneles),
+        "barras_negras": len(franjas) - len(paneles),
+        "franjas": franjas,
+    }
 
 
 def medir_fundido(luma: np.ndarray, fps: float, desde_el_final: bool = False) -> float:

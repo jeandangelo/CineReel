@@ -163,3 +163,33 @@ def test_planos_oscuros_con_movimiento_y_grano(tmp_path):
     inicios = [p["inicio"] for p in r["planos"]]
     assert len(inicios) == 4
     assert np.max(np.abs(np.array(inicios) - [0, 3, 6, 9])) <= 1.0 / FPS + 1e-6
+
+
+@necesita_ffmpeg
+def test_composicion_triptico_completo_y_letterbox(tmp_path):
+    """Plano 1: tríptico (3 paneles apilados). Plano 2: cuadro completo.
+    Plano 3: imagen apaisada con barras negras arriba y abajo."""
+    ruta = tmp_path / "mosaico.mp4"
+    w, h = 240, 426
+    t = h // 3
+    filtro = (
+        f"[0:v]scale={w}:{t},setsar=1[a];[1:v]scale={w}:{t},setsar=1[b];"
+        f"[2:v]scale={w}:{h - 2 * t},setsar=1[c];[a][b][c]vstack=3,trim=duration=2[trip];"
+        f"[3:v]scale={w}:{h},setsar=1,trim=duration=2[full];"
+        f"[4:v]scale={w}:136,setsar=1,pad={w}:{h}:0:(oh-ih)/2:black,trim=duration=2[lb];"
+        "[trip][full][lb]concat=n=3:v=1:a=0,format=yuv420p[v]"
+    )
+    fuentes = ["mandelbrot", "testsrc2", "cellauto", "life=mold=10:ratio=0.5",
+               "mandelbrot=start_scale=0.5"]
+    cmd = [FFMPEG, "-y", "-v", "error"]
+    for f in fuentes:
+        sep = ":" if "=" in f else "="
+        cmd += ["-f", "lavfi", "-i", f"{f}{sep}s={w}x{h}:r={FPS},trim=duration=2"]
+    cmd += ["-filter_complex", filtro, "-map", "[v]", "-c:v", "libx264", "-crf", "18", str(ruta)]
+    subprocess.run(cmd, check=True)
+
+    r = rec.analizar(ruta, FFMPEG)
+    assert [p["paneles"] for p in r["planos"]] == [3, 1, 1]
+    assert r["planos"][2]["franjas"][0]["negra"] and r["planos"][2]["franjas"][-1]["negra"]
+    assert r["composicion"]["conteo"] == {"triptico": 1, "completo": 2}
+    assert "aviso_composicion" in r["sugerencia_cinereel"]
