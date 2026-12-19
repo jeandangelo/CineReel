@@ -84,7 +84,7 @@ def leer_senal(ruta: Path) -> SenalVideo:
     alto = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     lumas, sats, colores, scores, formas, tonos, muestras = [], [], [], [], [], [], []
-    hist_prev = gris_prev = hs_prev = None
+    hist_prev = gris_prev = hs_prev = norm_prev = None
     i = 0
     try:
         while True:
