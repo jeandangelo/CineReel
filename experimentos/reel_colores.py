@@ -415,7 +415,12 @@ def main() -> None:
                         "stream=width,height", "-of", "csv=p=0", str(a.pelicula)],
                        capture_output=True, text=True, check=True)
     fuente_wh = tuple(int(v) for v in r.stdout.strip().split(",")[:2])
-    intro_escena = grupos[0]["planos"][1]["escenas"][0]       # el primer completo
+    # Intro: el rostro más grande y puro del primer color que NO se use después.
+    usados_t = {e.t for g in grupos for p in g["planos"] for e in p["escenas"]}
+    fam0 = grupos[0]["familia"]
+    libres = [f for f in fotos if f.familia == fam0 and _lejos(f.t, list(usados_t), a.separacion)]
+    intro_escena = max(libres, key=lambda f: (f.cara_area > 0.01, f.cara_area * f.pureza, f.pureza),
+                       default=grupos[0]["planos"][1]["escenas"][0])
     segmentos: list[Path] = []
 
     # Intro: plano completo + capas de texto palabra por palabra.
