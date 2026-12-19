@@ -348,6 +348,58 @@ def paleta(
 
 # ------------------------------------------------------------------
 @app.command()
+def analizar(
+    video: Path = typer.Argument(..., help="Edit de referencia (reel de IG, edit de YouTube...)."),
+    salida: Optional[Path] = typer.Option(
+        None, help="Carpeta de salida (default: output/referencias/<nombre>)."),
+):
+    """Ingeniería inversa de un edit: cortes, ritmo, beats, luz y paleta → receta.json.
+
+    Mide la estructura (no el contenido) y propone cómo llevarla a CineReel."""
+    from .referencia import linea, receta as rec
+
+    destino = salida or (
+        config.resolve(config.load()["paths"]["output_dir"]) / "referencias" / video.stem
+    )
+    destino.mkdir(parents=True, exist_ok=True)
+    try:
+        with console.status(f"Analizando {video.name}..."):
+            r = rec.analizar(video, config.load()["paths"]["ffmpeg"])
+    except (FileNotFoundError, RuntimeError) as e:
+        console.print(f"[red]✖ {e}[/red]")
+        raise typer.Exit(1)
+    rec.guardar_json(r, destino / "receta.json")
+    linea.dibujar(r, destino / "linea_tiempo.png")
+
+    m, p = r["montaje"], r["montaje"]["planos"]
+    t = Table(title=f"Receta · {video.name}", show_header=False)
+    t.add_row("Duración", f"{r['video']['duracion']:.1f}s @ {r['video']['fps']:.2f} fps")
+    t.add_row("Montaje", f"{m['tipo']} — {m['lectura']}")
+    t.add_row("Planos", f"{p['n']} · mediana {p['mediana']:.2f}s · "
+                        f"rango {p['minima']:.2f}–{p['maxima']:.2f}s · cv {p['cv']:.2f}")
+    t.add_row("Cortes/min", f"{m['cortes_por_minuto']}")
+    t.add_row("Fundidos", f"entrada {r['fundidos']['entrada']}s · salida {r['fundidos']['salida']}s")
+    if r["audio"]:
+        a = r["audio"]
+        al = a["alineacion_cortes"] or {}
+        if a["pulso_marcado"]:
+            t.add_row("Música", f"{a['tempo_bpm']} BPM · brillo {a['brillo_hz']:.0f} Hz · "
+                                f"{a['beats_por_plano']} beats por plano")
+            t.add_row("Cortes en beat", f"{al.get('fraccion', 0):.0%} (azar ≈ {al.get('azar', 0):.0%})")
+        else:
+            t.add_row("Música", f"sin pulso marcado (claridad {a['claridad_pulso']}) · "
+                                f"brillo {a['brillo_hz']:.0f} Hz — atmosférica")
+    else:
+        t.add_row("Música", "sin audio")
+    t.add_row("Luz", f"luma {r['luz']['luma_mediana']} · saturación {r['luz']['saturacion_mediana']}")
+    t.add_row("Paleta", "  ".join(c["hex"] for c in r["paleta"]))
+    t.add_row("Sugerencia", json.dumps(r["sugerencia_cinereel"], ensure_ascii=False))
+    console.print(t)
+    console.print(f"📐 {destino}")
+
+
+# ------------------------------------------------------------------
+@app.command()
 def candidates(
     criterio: str = typer.Argument(
         ..., help="tipo:valor — mes:2026-07 · inicial:m · decada:2000 · "
