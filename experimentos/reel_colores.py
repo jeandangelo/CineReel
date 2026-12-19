@@ -8,7 +8,8 @@ cortes cada ~2 beats y a CONTRATIEMPO.
 La idea propia: las escenas no se eligen a mano sino por COLOR. Cada
 fotograma muestreado pasa por k-means (el mismo motor que tiñe las placas de
 CineReel), se clasifica en una familia de color y se le asocia un
-sentimiento; cada tríptico junta escenas distintas que comparten color.
+sentimiento (solo en plan.json: el reel no lleva texto fuera de la intro);
+cada tríptico junta escenas distintas que comparten color.
 
 Está FUERA del paquete a propósito: el tríptico rompe la invariante 1
 (composición única) y recorta el cuadro original. Si el formato se aprueba,
@@ -59,10 +60,11 @@ FAMILIAS = {
     "violeta": {"hue": [(260, 340)],         "sentimiento": "misterio"},
     "blanco": {"hue": [],                    "sentimiento": "verdad"},
 }
-# Duración de cada plano en beats (el reel de referencia alterna 2 con
-# algún 3 o 4 para respirar).
-PATRON_BEATS = [2, 2, 3, 2, 2, 4, 2, 2, 3, 2, 2, 4]
-SEPARACION_MIN = 45.0           # s entre escenas elegidas (que no se repita la toma)
+# Duración de cada plano en beats. La referencia usa 2 (rápido, ~1,1 s);
+# la versión pausada (default) va a 6-8 beats, ~3,4-4,5 s por plano.
+PATRON_BEATS = [6, 6, 8]
+SEPARACION_MIN = 60.0           # s entre escenas elegidas (que no se repita la toma)
+MARGEN_TOMA = 4.0               # s alrededor del fotograma para buscar los cortes de la película
 
 
 @dataclass
@@ -207,7 +209,7 @@ def seleccionar(fotos: list[Fotograma], n_grupos: int = 4,
 
 
 def grilla_de_cortes(musica: Path, inicio_musica: float, n_planos: int, intro: float,
-                     ffmpeg: str) -> tuple[list[float], dict]:
+                     ffmpeg: str, patron: list[int]) -> tuple[list[float], dict]:
     """Instantes de corte (s desde el inicio del reel) a contratiempo."""
     tmp = musica.parent / f"_{musica.stem}_recorte.wav"
     subprocess.run([ffmpeg, "-y", "-v", "error", "-ss", str(inicio_musica), "-i", str(musica),
@@ -228,7 +230,7 @@ def grilla_de_cortes(musica: Path, inicio_musica: float, n_planos: int, intro: f
     k0 = max(1, round((intro - contratiempo) / periodo))
     cortes = [contratiempo + k0 * periodo]
     for i in range(n_planos):
-        cortes.append(cortes[-1] + PATRON_BEATS[i % len(PATRON_BEATS)] * periodo)
+        cortes.append(cortes[-1] + patron[i % len(patron)] * periodo)
     info["periodo"] = round(periodo, 4)
     return cortes, info
 
@@ -245,14 +247,61 @@ def _crop_x(cara_x: float | None, ancho_escalado: int, ancho_salida: int) -> int
     return int(min(max(0, centro - ancho_salida / 2), ancho_escalado - ancho_salida))
 
 
+def _duracion(ffprobe: str, ruta: Path) -> float:
+    r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                        str(ruta)], capture_output=True, text=True, check=True)
+    return float(r.stdout.strip())
+
+
+def ajustar_a_toma(ffmpeg: str, pelicula: Path, t: float, dur: float, tmp: Path) -> float:
+    """Inicio del clip para que [inicio, inicio+dur] quede dentro de UNA toma.
+
+    Baja una ventana chica (320 px) de ±MARGEN_TOMA alrededor del fotograma,
+    detecta los cortes reales con el analizador de referencia y elige el
+    tramo sin cortes que contiene t (o el más cercano si la toma es corta).
+    """
+    from cinereel.referencia import video as video_mod
+
+    desde = max(0.0, t - MARGEN_TOMA)
+    largo = dur + 2 * MARGEN_TOMA
+    ventana = tmp / f"_ventana_{int(t)}.mp4"
+    try:
+        _ff(ffmpeg, "-ss", f"{desde:.3f}", "-i", str(pelicula), "-t", f"{largo:.3f}", "-an",
+            "-vf", "scale=320:-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", str(ventana))
+        senal = video_mod.leer_senal(ventana)
+        cortes = [desde + c / senal.fps for c in video_mod.detectar_cortes(senal)]
+    except (subprocess.CalledProcessError, RuntimeError):
+        return max(0.0, t - 0.25)
+    finally:
+        ventana.unlink(missing_ok=True)
+    bordes = [desde, *cortes, desde + largo]
+    tomas = list(zip(bordes[:-1], bordes[1:]))
+    # La toma que contiene t; si alcanza, centra el clip en t dentro de ella.
+    for a, b in tomas:
+        if a <= t < b:
+            if b - a >= dur:
+                inicio = min(max(a + 0.05, t - dur / 3), b - dur - 0.05)
+                return max(a, inicio)
+            break
+    # Toma demasiado corta: la toma más larga de la ventana que entre entera.
+    largas = [(a, b) for a, b in tomas if b - a >= dur + 0.1]
+    if largas:
+        a, b = min(largas, key=lambda ab: abs((ab[0] + ab[1]) / 2 - t))
+        return a + (b - a - dur) / 2
+    # Ninguna entra: empieza en el corte que abre la toma de t.
+    return next((a for a, b in tomas if a <= t < b), max(0.0, t - 0.25))
+
+
 def extraer_clip(ffmpeg: str, pelicula: Path, f: Fotograma, dur: float, alto: int,
-                 fuente_wh: tuple[int, int], destino: Path, frames: int | None = None) -> None:
+                 fuente_wh: tuple[int, int], destino: Path, frames: int | None = None,
+                 inicio: float | None = None) -> None:
     """Clip de `dur` s desde el fotograma, escalado a `alto` px y recortado a
     1080 de ancho centrado en el rostro (o al centro)."""
     w, h = fuente_wh
     ancho_esc = int(round(w * alto / h / 2) * 2)
     x = _crop_x(f.cara_x, ancho_esc, ANCHO)
-    _ff(ffmpeg, "-ss", f"{max(0.0, f.t - 0.25):.3f}", "-i", str(pelicula), "-t", f"{dur + 0.1:.3f}",
+    ss = inicio if inicio is not None else max(0.0, f.t - 0.25)
+    _ff(ffmpeg, "-ss", f"{ss:.3f}", "-i", str(pelicula), "-t", f"{dur + 0.1:.3f}",
         "-an", "-vf", f"scale={ancho_esc}:{alto}:flags=lanczos,crop={ANCHO}:{alto}:{x}:0,fps={FPS},setsar=1",
         *(["-frames:v", str(frames)] if frames else []),
         "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", str(destino))
@@ -285,35 +334,24 @@ def capas_intro(titulo: str, acento: tuple[int, int, int], carpeta: Path, fuente
         for i, p in enumerate(palabras[:n]):
             bw = d.textbbox((0, 0), p, font=f_txt)
             d.text(((ANCHO - (bw[2] - bw[0])) / 2, y), p, font=f_txt, fill=(255, 255, 255, 255),
-                   stroke_width=2, stroke_fill=(0, 0, 0, 90))
+                   stroke_width=3, stroke_fill=(0, 0, 0, 140))
             y += 108
         if n == len(palabras) + 1:
             bw = d.textbbox((0, 0), titulo, font=f_tit)
             d.text(((ANCHO - (bw[2] - bw[0])) / 2, y + 10), titulo, font=f_tit, fill=(*acento, 255),
-                   stroke_width=3, stroke_fill=(0, 0, 0, 110))
+                   stroke_width=5, stroke_fill=(0, 0, 0, 170))
         ruta = carpeta / f"intro_{n}.png"
         img.save(ruta)
         rutas.append(ruta)
     return rutas
 
 
-def capa_sentimiento(palabra: str, acento: tuple[int, int, int], carpeta: Path, fuentes: dict) -> Path:
-    img = Image.new("RGBA", (ANCHO, PANEL_ALTO), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    fnt = _fuente(fuentes["info"], fuentes["respaldo_info"], 54, "SemiBold")
-    texto = " ".join(palabra.upper())            # espaciado de letras
-    bw = d.textbbox((0, 0), texto, font=fnt)
-    d.text(((ANCHO - (bw[2] - bw[0])) / 2, (PANEL_ALTO - (bw[3] - bw[1])) / 2), texto, font=fnt,
-           fill=(*acento, 255), stroke_width=4, stroke_fill=(0, 0, 0, 170))
-    ruta = carpeta / f"sent_{palabra}.png"
-    img.save(ruta)
-    return ruta
-
-
-def _aclarar(rgb, minimo_v=0.75):
-    """El acento se usa como color de letra: se sube el brillo para que lea."""
+def _aclarar(rgb, minimo_v=0.75, max_s=1.0):
+    """El acento se usa como color de letra: se sube el brillo (y se baja la
+    saturación si hace falta) para que lea sobre su propia escena, que es
+    del mismo tono."""
     h, s, v = colorsys.rgb_to_hsv(*[c / 255 for c in rgb])
-    r, g, b = colorsys.hsv_to_rgb(h, min(1.0, s * 1.1), max(v, minimo_v))
+    r, g, b = colorsys.hsv_to_rgb(h, min(max_s, s * 1.1), max(v, minimo_v))
     return (int(r * 255), int(g * 255), int(b * 255))
 
 
@@ -347,11 +385,13 @@ def main() -> None:
     ap.add_argument("--musica-inicio", type=float, default=0.0)
     ap.add_argument("--titulo", required=True)
     ap.add_argument("--salida", type=Path, required=True)
-    ap.add_argument("--intro", type=float, default=3.3, help="segundos aproximados de intro")
+    ap.add_argument("--intro", type=float, default=4.5, help="segundos aproximados de intro")
+    ap.add_argument("--beats", default=",".join(map(str, PATRON_BEATS)),
+                    help="beats por plano, en ciclo (ej. 2,2,3 rápido como la referencia)")
+    ap.add_argument("--fundido", type=float, default=1.2, help="fundido de entrada y salida (s)")
     ap.add_argument("--grupos", type=int, default=4)
     ap.add_argument("--separacion", type=float, default=SEPARACION_MIN,
                     help="segundos mínimos entre escenas elegidas")
-    ap.add_argument("--sin-sentimientos", action="store_true", help="sin la palabra de cada color")
     ap.add_argument("--solo-plan", action="store_true", help="analiza y elige, sin extraer ni renderizar")
     ap.add_argument("--fuente-titulo", default="", help="respaldo si falta la de config.toml")
     ap.add_argument("--fuente-info", default="")
@@ -388,7 +428,21 @@ def main() -> None:
     planos = [p for g in grupos for p in g["planos"]]
 
     # 3. Tiempos sobre la música.
-    cortes, info_musica = grilla_de_cortes(a.musica, a.musica_inicio, len(planos), a.intro, ffmpeg)
+    patron = [int(x) for x in a.beats.split(",") if x.strip()]
+    cortes, info_musica = grilla_de_cortes(a.musica, a.musica_inicio, len(planos), a.intro, ffmpeg, patron)
+    largo_musica = _duracion(ffprobe, a.musica) - a.musica_inicio
+    if cortes[-1] > largo_musica:
+        print(f"⚠ El reel ({cortes[-1]:.1f}s) es más largo que la música ({largo_musica:.1f}s); "
+              "se recortan planos del final.")
+        while len(cortes) > 2 and cortes[-1] > largo_musica:
+            cortes.pop()
+            planos.pop()
+        # Quita también los planos sobrantes de los grupos.
+        n = len(planos)
+        for g in grupos:
+            g["planos"] = g["planos"][:max(0, n)]
+            n -= len(g["planos"])
+        grupos = [g for g in grupos if g["planos"]]
     # Cada segmento dura un número ENTERO de frames calculado desde los cortes
     # acumulados: si cada uno redondeara por su cuenta, el error se suma y a
     # los 20 s los cortes ya no caen a contratiempo.
@@ -426,9 +480,10 @@ def main() -> None:
     # Intro: plano completo + capas de texto palabra por palabra.
     # Título teñido con el acento k-means de la propia escena de intro (misma
     # regla que las placas de CineReel), aclarado para que lea sobre ella.
-    acento_pelicula = _aclarar(tuple(intro_escena.color), minimo_v=0.92)
+    acento_pelicula = _aclarar(tuple(intro_escena.color), minimo_v=1.0, max_s=0.45)
     base = tmp / "intro_base.mp4"
-    extraer_clip(ffmpeg, a.pelicula, intro_escena, duraciones[0] + 2.0, ALTO, fuente_wh, base)
+    extraer_clip(ffmpeg, a.pelicula, intro_escena, duraciones[0], ALTO, fuente_wh, base,
+                 inicio=ajustar_a_toma(ffmpeg, a.pelicula, intro_escena.t, duraciones[0], tmp))
     capas = capas_intro(a.titulo, acento_pelicula, tmp, fuentes)
     d0 = duraciones[0]
     momentos = [0.35, 0.35 + d0 * 0.18, 0.35 + d0 * 0.36, 0.35 + d0 * 0.52]
@@ -449,37 +504,30 @@ def main() -> None:
     # Planos.
     idx = 1
     for g in grupos:
-        acento = _aclarar(tuple(g["acento"]), minimo_v=0.92)
-        for pi, p in enumerate(g["planos"]):
+        for p in g["planos"]:
             dur = duraciones[idx]
             seg = tmp / f"seg_{idx:02d}.mp4"
             if p["tipo"] == "completo":
-                extraer_clip(ffmpeg, a.pelicula, p["escenas"][0], dur, ALTO, fuente_wh, seg,
-                             frames=n_frames[idx])
+                e = p["escenas"][0]
+                extraer_clip(ffmpeg, a.pelicula, e, dur, ALTO, fuente_wh, seg, frames=n_frames[idx],
+                             inicio=ajustar_a_toma(ffmpeg, a.pelicula, e.t, dur, tmp))
             else:
                 paneles = []
                 for k, e in enumerate(p["escenas"]):
                     pp = tmp / f"panel_{idx:02d}_{k}.mp4"
-                    extraer_clip(ffmpeg, a.pelicula, e, dur, PANEL_ALTO, fuente_wh, pp)
+                    extraer_clip(ffmpeg, a.pelicula, e, dur, PANEL_ALTO, fuente_wh, pp,
+                                 inicio=ajustar_a_toma(ffmpeg, a.pelicula, e.t, dur, tmp))
                     paneles.append(pp)
                 filtro = "[0:v][1:v][2:v]vstack=3,setsar=1[m]"
                 salida_v = "[m]"
                 entradas = [x for pp in paneles for x in ("-i", str(pp))]
-                if pi == 0 and not a.sin_sentimientos:
-                    capa = capa_sentimiento(g["sentimiento"], acento, tmp, fuentes)
-                    entradas += ["-loop", "1", "-i", str(capa)]
-                    # Palabra sobre el panel central, entra y se va con fundido.
-                    filtro += (f";[3:v]format=rgba,fade=t=in:st=0.1:d=0.3:alpha=1,"
-                               f"fade=t=out:st={max(0.5, dur - 0.45):.3f}:d=0.35:alpha=1[s];"
-                               f"[m][s]overlay=0:{PANEL_ALTO}:shortest=1[o]")
-                    salida_v = "[o]"
                 _ff(ffmpeg, *entradas, "-filter_complex", filtro, "-map", salida_v,
                     "-frames:v", str(n_frames[idx]),
                     "-c:v", "libx264", "-crf", "14", "-preset", "fast", "-pix_fmt", "yuv420p", str(seg))
             segmentos.append(seg)
             idx += 1
 
-    # 5. Unir video + música (sin fundidos, como la referencia; cola corta de audio).
+    # 5. Unir video + música, con fundido de entrada y salida (más largo al cerrar).
     lista = tmp / "lista.txt"
     lista.write_text("".join(f"file '{s.resolve().as_posix()}'\n" for s in segmentos), encoding="utf-8")
     final = a.salida / f"colores_{a.titulo.lower().replace(' ', '_')}.mp4"
@@ -488,8 +536,11 @@ def main() -> None:
         "-ss", str(a.musica_inicio), "-i", str(a.musica),
         "-filter_complex",
         f"[1:a]atrim=0:{total:.4f},asetpts=N/SR/TB,loudnorm=I={lufs}:TP=-1.0:LRA=11,"
-        f"afade=t=out:st={max(0.0, total - 0.6):.3f}:d=0.6[a]",
-        "-map", "0:v", "-map", "[a]", "-t", f"{total:.4f}",
+        f"afade=t=in:d={a.fundido:.2f},afade=t=out:st={max(0.0, total - a.fundido * 1.5):.3f}:"
+        f"d={a.fundido * 1.5:.2f}[a];"
+        f"[0:v]fade=t=in:d={a.fundido:.2f},fade=t=out:st={max(0.0, total - a.fundido * 1.5):.3f}:"
+        f"d={a.fundido * 1.5:.2f}[v]",
+        "-map", "[v]", "-map", "[a]", "-t", f"{total:.4f}",
         "-c:v", "libx264", "-crf", str(cfg["render"]["crf"]), "-preset", cfg["render"]["preset"],
         "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
