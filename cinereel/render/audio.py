@@ -88,6 +88,104 @@ def _preparar_segmento(cmd_in: list[str], af: str, dest: Path, que: str) -> Path
     return dest
 
 
+def _musica_entera(music: MusicSpec, dur: float, fade_in: float,
+                   workdir: Path) -> Path:
+    """La canción completa: recorte desde start -> slowed -> loudnorm -> fades."""
+    src_seconds = dur * music.speed + 1.0  # +1s de colchón para el trim
+    slowed = _preparar_segmento(
+        ["-ss", music.start, "-t", f"{src_seconds:.3f}", "-i", music.file],
+        slowed_chain(music.speed), workdir / "musica_slowed.wav", "la música")
+
+    fade_out_st = max(dur - music.fade_out, 0)
+    return _preparar_segmento(
+        ["-i", str(slowed)],
+        (f"atrim=0:{dur:.3f},"
+         f"{loudnorm_filter(str(slowed))},"
+         "aformat=channel_layouts=stereo,aresample=48000,"
+         f"afade=t=in:st=0:d={fade_in},"
+         f"afade=t=out:st={fade_out_st:.3f}:d={music.fade_out}"),
+        workdir / "musica_master.wav", "la música")
+
+
+def punto_voz(music: MusicSpec) -> float:
+    """Segundo, contado desde que entra la música, en que la canción
+    completa le cede el paso a la voz sola. Sale de la línea de tiempo de
+    la canción: (desde - start) / speed de la mezcla."""
+    assert music.voz_final is not None
+    return (parse_ts(music.voz_final.desde) - parse_ts(music.start)) / music.speed
+
+
+def _musica_con_voz(music: MusicSpec, dur: float, fade_in: float,
+                    workdir: Path) -> Path:
+    """Canción completa hasta `voz_final.desde`; ahí los instrumentos se
+    desvanecen y sigue solo la voz aislada, frenada (slowed clásico).
+
+    La voz retoma en el MISMO punto de la canción donde se fue la mezcla, así
+    que la frase continúa: lo único que cambia es que se queda sola y cae de
+    tono y velocidad. Cada tramo se normaliza por separado (la voz sola a
+    -14 LUFS más su ganancia) y se mezclan con un fundido cruzado."""
+    voz = music.voz_final
+    assert voz is not None
+    corte = punto_voz(music)
+    if corte <= 0:
+        raise ValueError(
+            f"voz_final.desde ({voz.desde}) debe ir después de music.start ({music.start}).")
+    if corte >= dur:
+        raise ValueError(
+            f"La voz entraría en el segundo {corte:.1f} de la música, pero la "
+            f"música dura {dur:.1f} s: alarga el reel o adelanta voz_final.desde.")
+    cola = dur - corte
+    f = min(voz.fundido, cola / 2)
+
+    # Tramo 1: la mezcla, que se prolonga `f` s para el fundido cruzado.
+    largo_mezcla = corte + f
+    mezcla_slowed = _preparar_segmento(
+        ["-ss", music.start, "-t", f"{largo_mezcla * music.speed + 1.0:.3f}",
+         "-i", music.file],
+        slowed_chain(music.speed), workdir / "musica_slowed.wav", "la música")
+    mezcla = _preparar_segmento(
+        ["-i", str(mezcla_slowed)],
+        (f"atrim=0:{largo_mezcla:.3f},"
+         f"{loudnorm_filter(str(mezcla_slowed))},"
+         "aformat=channel_layouts=stereo,aresample=48000,"
+         f"afade=t=in:st=0:d={fade_in},"
+         f"afade=t=out:st={corte:.3f}:d={max(f, 0.05):.3f}"),
+        workdir / "musica_master.wav", "la música")
+
+    # Tramo 2: la voz sola desde `desde`, frenada a voz.speed.
+    voz_slowed = _preparar_segmento(
+        ["-ss", voz.desde, "-t", f"{cola * voz.speed + 1.0:.3f}", "-i", voz.file],
+        slowed_chain(voz.speed), workdir / "voz_slowed.wav", "la voz aislada")
+    fade_out = min(music.fade_out, cola)
+    voz_master = _preparar_segmento(
+        ["-i", str(voz_slowed)],
+        (f"atrim=0:{cola:.3f},"
+         f"{loudnorm_filter(str(voz_slowed))},"
+         f"volume={voz.ganancia_db}dB,"
+         "aformat=channel_layouts=stereo,aresample=48000,"
+         f"afade=t=in:st=0:d={max(f, 0.05):.3f},"
+         f"afade=t=out:st={cola - fade_out:.3f}:d={fade_out:.3f}"),
+        workdir / "voz_master.wav", "la voz aislada")
+
+    ffmpeg = config.load()["paths"]["ffmpeg"]
+    delay_ms = int(corte * 1000)
+    dest = workdir / "musica_con_voz.wav"
+    proc = subprocess.run(
+        [ffmpeg, "-y", "-i", str(mezcla), "-i", str(voz_master),
+         "-filter_complex",
+         (f"[1:a]adelay={delay_ms}|{delay_ms}[voz];"
+          f"[0:a][voz]amix=inputs=2:duration=longest:normalize=0,"
+          f"atrim=0:{dur:.3f}[a]"),
+         "-map", "[a]", str(dest)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+    )
+    if proc.returncode != 0 or not dest.exists():
+        raise RuntimeError(
+            f"Falló la mezcla de la canción con la voz sola:\n"
+            f"{proc.stderr.decode('utf-8', 'replace')[-800:]}")
+    return dest
+
+
 def music_track(music: MusicSpec, total_seconds: float, workdir: Path,
                 prefijo: tuple[str, str, str, float] | None = None) -> Path:
     """Pista maestra del reel: recorte desde start -> slowed -> loudnorm
@@ -129,21 +227,11 @@ def music_track(music: MusicSpec, total_seconds: float, workdir: Path,
             "el audio original de la primera escena")
 
     dur_musica = total_seconds - dur_prefijo
-    src_seconds = dur_musica * music.speed + 1.0  # +1s de colchón para el trim
-    slowed = _preparar_segmento(
-        ["-ss", music.start, "-t", f"{src_seconds:.3f}", "-i", music.file],
-        slowed_chain(music.speed), workdir / "musica_slowed.wav", "la música")
-
-    fade_out_st = max(dur_musica - music.fade_out, 0)
     fade_in = music.fade_in if prefijo is None else min(music.fade_in, 1.5)
-    tramo_musica = _preparar_segmento(
-        ["-i", str(slowed)],
-        (f"atrim=0:{dur_musica:.3f},"
-         f"{loudnorm_filter(str(slowed))},"
-         "aformat=channel_layouts=stereo,aresample=48000,"
-         f"afade=t=in:st=0:d={fade_in},"
-         f"afade=t=out:st={fade_out_st:.3f}:d={music.fade_out}"),
-        workdir / "musica_master.wav", "la música")
+    if music.voz_final is not None:
+        tramo_musica = _musica_con_voz(music, dur_musica, fade_in, workdir)
+    else:
+        tramo_musica = _musica_entera(music, dur_musica, fade_in, workdir)
 
     if seg_prefijo is None:
         return tramo_musica

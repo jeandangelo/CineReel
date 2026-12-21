@@ -145,10 +145,38 @@ class ClipSpec(BaseModel):
     # normalizado); la música entra al terminar. Hoy solo aplica al PRIMER
     # clip del cuerpo.
     audio_original: bool = False
+    # Velocidad propia de este clip (pisa la `speed` del manifiesto). Sirve
+    # para los reels "de más a menos": los últimos planos van más lentos.
+    speed: Optional[float] = Field(default=None, gt=0, le=1.0)
 
     @property
     def duration(self) -> float:
         return parse_ts(self.fin) - parse_ts(self.inicio)
+
+    def velocidad(self, del_manifiesto: float) -> float:
+        """Velocidad efectiva: la del clip si la trae, si no la del reel."""
+        return self.speed if self.speed is not None else del_manifiesto
+
+    def en_pantalla(self, del_manifiesto: float) -> float:
+        """Duración EN PANTALLA del clip (fuente / velocidad)."""
+        return self.duration / self.velocidad(del_manifiesto)
+
+
+class VozFinal(BaseModel):
+    """Cierre con voz sola: desde `desde` (tiempo DENTRO de la canción) los
+    instrumentos se van y queda solo la voz, frenada a `speed`.
+
+    `file` es la pista de voz aislada de la MISMA canción (p. ej. la que deja
+    Demucs: `htdemucs/<cancion>/vocals.wav`), con la misma línea de tiempo que
+    la original. La separación se hace aparte, una vez, fuera del paquete.
+    El slowed es el clásico (asetrate+aresample): tono y velocidad juntos."""
+    file: str
+    desde: str
+    speed: float = Field(default=0.78, gt=0, le=1.0)
+    # Segundos del fundido entre la canción completa y la voz sola.
+    fundido: float = Field(default=1.2, ge=0)
+    # Ajuste de volumen de la voz respecto de la mezcla (-14 LUFS ambas).
+    ganancia_db: float = Field(default=-1.5, le=6)
 
 
 class MusicSpec(BaseModel):
@@ -169,6 +197,8 @@ class MusicSpec(BaseModel):
     # prolonga dentro de la escena siguiente (mantiene un tramo y luego se
     # desvanece), solapándose con la entrada de la música. 0 = corte seco.
     crossfade: float = Field(default=2.5, ge=0)
+    # Cierre con voz sola frenada (ver VozFinal). None = la canción entera.
+    voz_final: Optional[VozFinal] = None
 
 
 class Criterio(BaseModel):
