@@ -30,7 +30,10 @@ Documentos clave (leerlos antes de cambios grandes):
   genero/keyword/idioma/tag — fuente principal de formatos, sin etiquetar.
 - **Cierre con voz sola (dic-2026, reel de Vagabond)**: `music.voz_final`
   hace que, desde un punto de la canción, los instrumentos se vayan y quede
-  la voz aislada frenada (slowed clásico). La voz se separa UNA vez fuera del
+  la voz aislada frenada (slowed clásico). Con `instrumental` (no_vocals.wav)
+  el cierre es difuminado: los instrumentos se apagan en `fundido` s y todo
+  se frena de a poco en `rampa` s (varispeed con numpy). Jean pidió que el
+  cambio sea lento, no drástico. La voz se separa UNA vez fuera del
   paquete con Demucs (ver Comandos). Cada clip puede traer su propio `speed`
   para que los últimos planos vayan más lentos ("de más a menos").
 - **Pendiente**: MyCinema Bloque C (C1 biblioteca=archivo, C2 exportador v2,

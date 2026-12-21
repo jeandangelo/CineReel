@@ -169,14 +169,23 @@ class VozFinal(BaseModel):
     `file` es la pista de voz aislada de la MISMA canción (p. ej. la que deja
     Demucs: `htdemucs/<cancion>/vocals.wav`), con la misma línea de tiempo que
     la original. La separación se hace aparte, una vez, fuera del paquete.
-    El slowed es el clásico (asetrate+aresample): tono y velocidad juntos."""
+
+    Con `instrumental` (el `no_vocals.wav` de Demucs) el cierre es difuminado:
+    la canción se rearma con las dos pistas, los instrumentos se apagan en
+    `fundido` segundos y TODO se va frenando en `rampa` segundos, como un
+    disco que pierde vueltas (tono y velocidad juntos, igual que el slowed).
+    Sin `instrumental`, se hace un fundido cruzado entre la mezcla y la voz
+    ya frenada (cambio más marcado)."""
     file: str
     desde: str
     speed: float = Field(default=0.78, gt=0, le=1.0)
-    # Segundos del fundido entre la canción completa y la voz sola.
-    fundido: float = Field(default=1.2, ge=0)
-    # Ajuste de volumen de la voz respecto de la mezcla (-14 LUFS ambas).
-    ganancia_db: float = Field(default=-1.5, le=6)
+    instrumental: Optional[str] = None
+    # Segundos en que se apagan los instrumentos (o del fundido cruzado).
+    fundido: float = Field(default=4.0, ge=0)
+    # Segundos en que la velocidad baja de la de la canción a `speed`.
+    rampa: float = Field(default=3.0, ge=0)
+    # Ajuste de volumen de la voz sola respecto de la mezcla.
+    ganancia_db: float = Field(default=0.0, le=6)
 
 
 class MusicSpec(BaseModel):
