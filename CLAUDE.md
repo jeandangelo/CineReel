@@ -28,6 +28,14 @@ Documentos clave (leerlos antes de cambios grandes):
   selección y tema visual desacoplados. Lectura v1 retrocompatible.
 - **Criterios derivados** (`selector.candidates`): mes/inicial/decada/director/
   genero/keyword/idioma/tag — fuente principal de formatos, sin etiquetar.
+- **Cierre con voz sola (dic-2026, reel de Vagabond)**: `music.voz_final`
+  hace que, desde un punto de la canción, los instrumentos se vayan y quede
+  la voz aislada frenada (slowed clásico). Con `instrumental` (no_vocals.wav)
+  el cierre es difuminado: los instrumentos se apagan en `fundido` s y todo
+  se frena de a poco en `rampa` s (varispeed con numpy). Jean pidió que el
+  cambio sea lento, no drástico. La voz se separa UNA vez fuera del
+  paquete con Demucs (ver Comandos). Cada clip puede traer su propio `speed`
+  para que los últimos planos vayan más lentos ("de más a menos").
 - **Pendiente**: MyCinema Bloque C (C1 biblioteca=archivo, C2 exportador v2,
   C3 captura sin interrupción I/O, C4 etiquetador por lotes, C6 asistente
   "Crear reel"), Bloque D (server), Bloque E (detectores). Montar X: como tarea
@@ -73,6 +81,8 @@ uv run cinereel build --manifest builds/sombre_trance.json   # edit trance
 uv run cinereel paleta "X:\Peliculas\Oldboy.mkv" --titulo "Oldboy" --saltar-fin 5   # formato color
 uv run cinereel scene ls
 uv run pytest                                           # correr SIEMPRE antes de commit
+# Voz aislada para music.voz_final (una vez por canción; deja htdemucs/<cancion>/vocals.wav)
+uvx --python 3.11 demucs --two-stems=vocals -o C:\CineReel\audio\stems "C:\CineReel\audio\cancion.mp3"
 ```
 
 ## Entorno

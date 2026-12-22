@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "titulo": "SANS TOIT NI LOI",
+  "theme": "trance",
+  "peliculas": [
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:06:45.500",
+      "fin": "00:06:51.125",
+      "speed": 0.75
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:06:16.000",
+      "fin": "00:06:18.500"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:08:00.000",
+      "fin": "00:08:02.500"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:12:10.000",
+      "fin": "00:12:12.500"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:47:38.000",
+      "fin": "00:47:41.000"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:24:26.000",
+      "fin": "01:24:29.000"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "00:32:05.000",
+      "fin": "00:32:08.500"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:33:05.000",
+      "fin": "01:33:08.500"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:39:14.000",
+      "fin": "01:39:18.000"
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:40:17.000",
+      "fin": "01:40:20.400",
+      "speed": 0.85
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:41:25.000",
+      "fin": "01:41:27.975",
+      "speed": 0.85
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:43:25.000",
+      "fin": "01:43:28.600",
+      "speed": 0.8
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:43:37.000",
+      "fin": "01:43:39.625",
+      "speed": 0.75
+    },
+    {
+      "titulo": "Sans toit ni loi",
+      "director": "Agnès Varda",
+      "ano": "1985",
+      "rating": 0,
+      "archivo_origen": "X:/Peliculas/Vagabond.1985.1080p.BluRay.mp4",
+      "inicio": "01:43:53.000",
+      "fin": "01:43:57.500",
+      "speed": 0.75
+    }
+  ],
+  "cut_seconds": null,
+  "speed": 1.0,
+  "music": {
+    "file": "C:/CineReel/audio/le_temps_de_lamour.mp3",
+    "start": "00:00:00",
+    "speed": 1.0,
+    "mode": "slowed",
+    "fade_in": 0.5,
+    "fade_out": 2.0,
+    "keep_diegetic": false,
+    "voz_final": {
+      "file": "C:/CineReel/audio/stems/htdemucs/le_temps_de_lamour/vocals.wav",
+      "instrumental": "C:/CineReel/audio/stems/htdemucs/le_temps_de_lamour/no_vocals.wav",
+      "desde": "00:00:36.00",
+      "speed": 0.75,
+      "fundido": 9.0,
+      "rampa": 8.0
+    }
+  },
+  "end_card_text": null,
+  "title_letters": "SANS TOIT NI LOI",
+  "orden_seed": null,
+  "cover_ts": "01:43:58.000",
+  "cover_align": null
+}

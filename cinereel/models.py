@@ -145,10 +145,47 @@ class ClipSpec(BaseModel):
     # normalizado); la música entra al terminar. Hoy solo aplica al PRIMER
     # clip del cuerpo.
     audio_original: bool = False
+    # Velocidad propia de este clip (pisa la `speed` del manifiesto). Sirve
+    # para los reels "de más a menos": los últimos planos van más lentos.
+    speed: Optional[float] = Field(default=None, gt=0, le=1.0)
 
     @property
     def duration(self) -> float:
         return parse_ts(self.fin) - parse_ts(self.inicio)
+
+    def velocidad(self, del_manifiesto: float) -> float:
+        """Velocidad efectiva: la del clip si la trae, si no la del reel."""
+        return self.speed if self.speed is not None else del_manifiesto
+
+    def en_pantalla(self, del_manifiesto: float) -> float:
+        """Duración EN PANTALLA del clip (fuente / velocidad)."""
+        return self.duration / self.velocidad(del_manifiesto)
+
+
+class VozFinal(BaseModel):
+    """Cierre con voz sola: desde `desde` (tiempo DENTRO de la canción) los
+    instrumentos se van y queda solo la voz, frenada a `speed`.
+
+    `file` es la pista de voz aislada de la MISMA canción (p. ej. la que deja
+    Demucs: `htdemucs/<cancion>/vocals.wav`), con la misma línea de tiempo que
+    la original. La separación se hace aparte, una vez, fuera del paquete.
+
+    Con `instrumental` (el `no_vocals.wav` de Demucs) el cierre es difuminado:
+    la canción se rearma con las dos pistas, los instrumentos se apagan en
+    `fundido` segundos y TODO se va frenando en `rampa` segundos, como un
+    disco que pierde vueltas (tono y velocidad juntos, igual que el slowed).
+    Sin `instrumental`, se hace un fundido cruzado entre la mezcla y la voz
+    ya frenada (cambio más marcado)."""
+    file: str
+    desde: str
+    speed: float = Field(default=0.78, gt=0, le=1.0)
+    instrumental: Optional[str] = None
+    # Segundos en que se apagan los instrumentos (o del fundido cruzado).
+    fundido: float = Field(default=4.0, ge=0)
+    # Segundos en que la velocidad baja de la de la canción a `speed`.
+    rampa: float = Field(default=3.0, ge=0)
+    # Ajuste de volumen de la voz sola respecto de la mezcla.
+    ganancia_db: float = Field(default=0.0, le=6)
 
 
 class MusicSpec(BaseModel):
@@ -169,6 +206,8 @@ class MusicSpec(BaseModel):
     # prolonga dentro de la escena siguiente (mantiene un tramo y luego se
     # desvanece), solapándose con la entrada de la música. 0 = corte seco.
     crossfade: float = Field(default=2.5, ge=0)
+    # Cierre con voz sola frenada (ver VozFinal). None = la canción entera.
+    voz_final: Optional[VozFinal] = None
 
 
 class Criterio(BaseModel):

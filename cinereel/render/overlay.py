@@ -84,13 +84,23 @@ def title_letter_overlays(titulo: str, accent: RGB, dest_dir) -> list[str]:
     W, H = lay.canvas_w, lay.canvas_h
     W2, H2 = W * scale, H * scale
 
-    f_titulo = _font("titulo", 120 * scale)
     texto = titulo.upper()
-    track = 10 * scale
-
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    anchos = [probe.textbbox((0, 0), ch, font=f_titulo)[2] for ch in texto]
-    total_w = sum(anchos) + track * (len(texto) - 1)
+
+    def medir(tam: int):
+        fuente = _font("titulo", tam * scale)
+        anchos = [probe.textbbox((0, 0), ch, font=fuente)[2] for ch in texto]
+        track = max(2, tam // 12) * scale
+        return fuente, anchos, track, sum(anchos) + track * (len(texto) - 1)
+
+    # 120 px para títulos cortos (SOMBRE); los largos ("SANS TOIT NI LOI")
+    # se achican hasta caber con margen dentro del ancho del lienzo.
+    max_w = int(W2 * 0.86)
+    tam = 120
+    f_titulo, anchos, track, total_w = medir(tam)
+    while total_w > max_w and tam > 40:
+        tam -= 4
+        f_titulo, anchos, track, total_w = medir(tam)
     x = (W2 - total_w) // 2
     y = (H // 2 - 85) * scale  # centrado sobre la imagen del clip
 

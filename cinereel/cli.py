@@ -178,7 +178,8 @@ def build(
         for i, clip in enumerate(body):
             with console.status(f"Renderizando {clip.titulo} ({i + 1}/{len(body)})..."):
                 rendered.append(render_clip(clip, th.look, workdir,
-                                            show_title=th.title_card, speed=m.speed,
+                                            show_title=th.title_card,
+                                            speed=clip.velocidad(m.speed),
                                             fade=fade_clip, mute=mute, idx=i + 1,
                                             title_letters=m.title_letters if i == 0 else None))
             console.print(f"✅ [{i + 1:02d}/{len(body)}] {clip.titulo} · {clip.inicio}")
@@ -189,7 +190,7 @@ def build(
 
         with console.status("Concatenando secuencia maestra..."):
             if m.music:
-                total = sum(c.duration for c in body) / m.speed
+                total = sum(c.en_pantalla(m.speed) for c in body)
                 if m.end_card_text:
                     total += m.end_card_seconds
                 reel_v = concat(rendered, workdir / "reel_video.mp4", with_audio=not mute)
@@ -198,8 +199,12 @@ def build(
                 prefijo = None
                 if body and body[0].audio_original:
                     prefijo = (body[0].archivo_origen.replace("\\", "/"),
-                               body[0].inicio, body[0].fin, m.speed)
+                               body[0].inicio, body[0].fin, body[0].velocidad(m.speed))
                     console.print("🎧 Escena 1 con audio original; música desde la escena 2")
+
+                if m.music.voz_final is not None:
+                    inicio_musica = body[0].en_pantalla(m.speed) if prefijo else 0.0
+                    _avisar_voz_final(m, body, inicio_musica + audio_mod.punto_voz(m.music), total)
 
                 with console.status("Preparando música (slowed + loudnorm)..."):
                     pista = audio_mod.music_track(m.music, total, workdir, prefijo=prefijo)
@@ -214,6 +219,23 @@ def build(
     console.rule("🏆 ENTREGA")
     for f in sorted(out_dir.iterdir()):
         console.print(f"   {f}")
+
+
+def _avisar_voz_final(m: Manifest, body: list, t_voz: float, total: float) -> None:
+    """Dice en qué segundo del reel y sobre qué escena entra la voz sola,
+    para poder cuadrar los planos finales con el cierre de la canción."""
+    acumulado = 0.0
+    for i, clip in enumerate(body):
+        dur = clip.en_pantalla(m.speed)
+        if acumulado <= t_voz < acumulado + dur:
+            console.print(
+                f"🎙  Voz sola desde el segundo {t_voz:.1f} de {total:.1f} "
+                f"(últimos {total - t_voz:.1f} s), dentro del corte {i + 1} "
+                f"({clip.inicio}, {t_voz - acumulado:.1f} s después de que empieza)")
+            return
+        acumulado += dur
+    console.print(f"[yellow]⚠️  La voz sola entraría en el segundo {t_voz:.1f}, "
+                  f"pero el video dura {total:.1f} s.[/yellow]")
 
 
 # ------------------------------------------------------------------
@@ -258,7 +280,7 @@ def edit(
     dest.parent.mkdir(exist_ok=True)
     dest.write_text(m.model_dump_json(indent=2), encoding="utf-8")
 
-    total = sum(c.duration for c in m.peliculas) / m.speed
+    total = sum(c.en_pantalla(m.speed) for c in m.peliculas)
     console.print(f"📄 {dest}")
     console.print(f"🎲 {len(m.peliculas)} cortes de {cut}s · total {total:.1f}s "
                   f"· seed {seed_usado} · música: {'✅' if m.music else '— (usa --music)'}")
